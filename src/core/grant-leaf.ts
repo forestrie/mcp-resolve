@@ -2,9 +2,16 @@
  * A committed grant's entry-digest: the value `recomputeReceiptPeak` needs
  * for a grant receipt (protocol ADR-0072 D3: a grant's entry-digest is the
  * inner hash of its packed fields), derived without any verification
- * arithmetic of this package's own: only the COSE-vs-raw-grant decode
- * dispatch, mirrored because `@forestrie/mcp-verify` keeps it private. The
- * idtimestamp is read from the receipt (D1), so no entry id is taken.
+ * arithmetic of this package's own: only the COSE-vs-raw-grant dispatch,
+ * which `@forestrie/mcp-verify` keeps private. The idtimestamp is read from
+ * the receipt (D1), so no entry id is taken.
+ *
+ * The dispatch is NOT pinned to the verifier's. `looksLikeSignedStatement`
+ * reads only the outer heads, so a transparent grant whose unprotected
+ * keys are out of order is hashed here; mcp-verify 0.9.0's own check
+ * decodes the whole item deterministically and sends that grant down its
+ * raw path, where `verifyGrantReceipt` refuses it. The two agree again
+ * only once mcp-verify takes the same outer-head check.
  *
  * No `node:*` here: this module is reachable from `src/core/index.ts`,
  * which the browser-safety gate bundles for `platform: "browser"`.
