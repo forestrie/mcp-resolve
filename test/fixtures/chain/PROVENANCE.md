@@ -24,3 +24,13 @@ capture and cross-checked against the genesis document before the
 These bytes are FROZEN. Unit tests replay them through a fake `fetch`. A new
 snapshot replaces them in a commit of its own; tests never fetch.
 `manifest.json` carries the sha256.
+
+## Draft -01 derivation (2026-12-05)
+
+`logState.46770471.json` is no longer verbatim: the 32-byte peak at
+accumulator position 1 (the fold at mmr index 9) was replaced with the peak
+the derived draft -01 lane-A receipt reaches. See
+`../lane-a/PROVENANCE.md`, section "Draft -01 derivation", and
+`../lane-a/derive-01.mjs`. The same replacement was made in
+`history/e8345800-a747-4e62-9409-61622b836f1f/` (see its PROVENANCE.md).
+Block numbers, hashes, the size and the other peaks are the real capture.

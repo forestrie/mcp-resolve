@@ -89,7 +89,7 @@ describe("queryRegistration", () => {
         baseUrl: BASE_URL,
         bootstrapLogId: BOOTSTRAP_LOG_ID,
         logId: PUBLICATIONS_LOG_ID,
-        contentHash: SELF_CONTENT_HASH,
+        entryDigest: SELF_CONTENT_HASH,
       },
       { fetchImpl: replay.fetch },
     );
@@ -117,7 +117,7 @@ describe("queryRegistration", () => {
         baseUrl: BASE_URL,
         bootstrapLogId: BOOTSTRAP_LOG_ID,
         logId: PUBLICATIONS_LOG_ID,
-        contentHash: UNKNOWN_CONTENT_HASH,
+        entryDigest: UNKNOWN_CONTENT_HASH,
       },
       { fetchImpl: replay.fetch },
     );
@@ -146,7 +146,7 @@ describe("queryRegistration", () => {
           baseUrl: BASE_URL,
           bootstrapLogId: BOOTSTRAP_LOG_ID,
           logId: PUBLICATIONS_LOG_ID,
-          contentHash: SELF_CONTENT_HASH,
+          entryDigest: SELF_CONTENT_HASH,
         },
         { fetchImpl },
       ),
@@ -163,7 +163,7 @@ describe("queryRegistration", () => {
           baseUrl: BASE_URL,
           bootstrapLogId: BOOTSTRAP_LOG_ID,
           logId: PUBLICATIONS_LOG_ID,
-          contentHash: SELF_CONTENT_HASH,
+          entryDigest: SELF_CONTENT_HASH,
         },
         { fetchImpl, timeoutMs: 10 },
       ),
@@ -286,9 +286,7 @@ describe("fetchGenesis", () => {
  * check `test/node/tools.test.ts` and the two `test/live/*.test.ts` files
  * rely on implicitly every time they read `STATEMENT_COSE_PATH` /
  * `LOG_KEY_PATH`: that the vendored copies on disk still match
- * `manifest.json`'s recorded sha256, and that `statement.cose` still hashes
- * to `SELF_CONTENT_HASH` (the leaf `receipt-self.cbor` was actually
- * registered against, per the lane-A capture).
+ * `manifest.json`'s recorded sha256.
  */
 describe("vendored self-registration fixtures", () => {
   it("statement.cose and log-key.xy.b64 match manifest.json's recorded sha256", async () => {
@@ -303,10 +301,15 @@ describe("vendored self-registration fixtures", () => {
     expect(sha256(logKeyBytes)).toBe(files["log-key.xy.b64"]);
   });
 
-  it("statement.cose's sha256 equals SELF_CONTENT_HASH — the leaf receipt-self.cbor was registered against", async () => {
+  it("the recorded status URL's id is the real -00 capture's, not the derived statement's: the status id is an entry-digest now", async () => {
+    // The status-self exchange is the real lane-A capture, whose URL ends in
+    // the draft -00 content hash of the real statement. The derived -01
+    // statement hashes differently, which is the point: only the id's shape
+    // (64 hex) is shared, and `query_registration` takes the entry-digest.
     const statementBytes = await readFile(
       path.join(LANE_A_DIR, "statement.cose"),
     );
-    expect(sha256(statementBytes)).toBe(SELF_CONTENT_HASH);
+    expect(sha256(statementBytes)).not.toBe(SELF_CONTENT_HASH);
+    expect(SELF_CONTENT_HASH).toMatch(/^[0-9a-f]{64}$/);
   });
 });

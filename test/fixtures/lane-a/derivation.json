@@ -1,0 +1,9 @@
+{
+  "comment": "What derive-01.mjs needs from the real draft -00 capture (see PROVENANCE.md, section 'Draft -01 derivation'). All values are from the frozen -00 receipt-self.cbor, the frozen chain/logState.46770471.json and the real delegation certificate, taken before they were replaced.",
+  "mmrIndex": "8",
+  "idtimestamp": "0xa09a6337ee000900",
+  "siblingHex": "b2af31c2951861de3028ec3e59dedeb957a7b978c973880806196e802c41112f",
+  "peakHex": "1fa635f488fe62ed724211aac6509df731278238a37a2734b6e15dfeff630e28",
+  "certProtectedHex": "a301260378256170706c69636174696f6e2f666f726573747269652e64656c65676174696f6e2b63626f7204501a10cba28d8d68838bf866d7e703b2fe",
+  "certPayloadHex": "a901782065383334353830306137343734653632393430393631363232623833366631660300041b001fffffffffffff05a401022001215820ba192965b5583008e9400ff799f14afbffa55592fefa3af79b7a30b53c617b2e2258203439f32e5a7fea6d3a23d89c62bf01f3bb11cd58cb88b412eef896839f69ccb906a00701081a6aa67f9d091a6aafba1d0a506389e55105906a0f6ee5173c673f54a9"
+}

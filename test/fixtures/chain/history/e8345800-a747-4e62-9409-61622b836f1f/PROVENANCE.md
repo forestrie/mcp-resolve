@@ -58,3 +58,12 @@ size-11 checkpoint, and the live gate runs against the real chain.
 ## RPC URL
 
 The RPC URL was supplied by the maintainer; it is never recorded here or in the package. These bytes are FROZEN.
+
+## Draft -01 derivation (2026-12-05)
+
+`getLogs.46755145-46765144.json` and `logState.46785144.json` hold the one
+peak the derived draft -01 lane-A receipt reaches, in place of the real
+capture's: see `../../../lane-a/PROVENANCE.md`, section "Draft -01
+derivation". Everything else in this directory is the real capture, byte for
+byte. `test/fixtures/synthetic/history/` is generated from the real files
+here and fabricates a state that must NOT hold the peak; that still holds.

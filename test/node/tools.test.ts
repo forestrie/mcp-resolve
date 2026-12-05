@@ -15,6 +15,7 @@
  * unit project's `test/setup/forbid-fetch.ts` already replaces with a
  * thrower.
  */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +25,6 @@ import { describe, expect, it } from "vitest";
 import { encodeCborDeterministic } from "@forestrie/encoding";
 import { verifyReceipt } from "@forestrie/mcp-verify";
 import { decodeKnownAccumulator } from "@forestrie/receipt-verify";
-import { encodeGrantPayloadV0Canonical } from "@forestrie/encoding";
 import { createServer, type Deps } from "../../src/node/server.js";
 import {
   COURIER_DIAGNOSTIC_CODES,
@@ -56,30 +56,6 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LANE_A_DIR = path.join(HERE, "..", "fixtures", "lane-a");
 const SYNTHETIC_DIR = path.join(HERE, "..", "fixtures", "synthetic");
-/**
- * The INSTALLED `@forestrie/mcp-verify`'s own `fixtures/self/` —
- * regenerated at every mcp-verify release (a fresh entry id, statement and
- * receipt each time; confirmed identical only for `log-key.xy.b64` across
- * 0.4.0 and 0.4.1). Never a source for anything that must pair with
- * `ENTRY_ID`, `SELF_CONTENT_HASH` or `LANE_A_RECEIPT_PATH` — those are
- * pinned to mcp-verify 0.4.0's self-registration, and the vendored copies
- * in `test/fixtures/lane-a/` (`STATEMENT_COSE_PATH`, `LOG_KEY_PATH`) are
- * the ones that pair with them. The one legitimate use left is the
- * "bundled fixture verifies under its own bundle" check below, which reads
- * its entry id, statement AND receipt all from this same directory — never
- * mixed with the pinned/vendored constants.
- */
-const VERIFY_FIXTURES_DIR = path.join(
-  HERE,
-  "..",
-  "..",
-  "node_modules",
-  "@forestrie",
-  "mcp-verify",
-  "fixtures",
-  "self",
-);
-
 /* ------------------------------- fixtures -------------------------------- */
 
 const BASE_URL = "https://api-a.forest-2.forestrie.dev";
@@ -90,9 +66,13 @@ const SELF_CONTENT_HASH =
 const UNKNOWN_CONTENT_HASH = "0".repeat(64);
 const MASSIF_HEIGHT = 14;
 const ENTRY_ID = "a09a6337ee0009000000000000000008";
-const RECEIPT_SHA256 =
-  "55e7edf2a65c39681cb01fc1d6b5b6bf9273b82bd741954be63c8d6f2ef85fbe";
-const RECEIPT_BYTE_LENGTH = 438;
+// The derived -01 receipt (test/fixtures/lane-a/derive-01.mjs): signed
+// afresh on every derivation, so its digest and length are read, not pinned.
+const RECEIPT_BYTES = readFileSync(path.join(LANE_A_DIR, "receipt-self.cbor"));
+const RECEIPT_SHA256 = createHash("sha256")
+  .update(RECEIPT_BYTES)
+  .digest("hex");
+const RECEIPT_BYTE_LENGTH = RECEIPT_BYTES.length;
 const GENESIS_SHA256 =
   "c6183184d805bf23652a265d7f533101eec5c97e1939dd90c7f142e6d502da68";
 
@@ -127,30 +107,11 @@ function utf8OfFile(filePath: string): string {
   return readFileSync(filePath, "utf8").trim();
 }
 
-/** Vendored byte-for-byte from the published mcp-verify 0.4.0 tarball's
- *  `fixtures/self/` (test/fixtures/lane-a/PROVENANCE.md) — the pair that
- *  actually matches `ENTRY_ID`/`SELF_CONTENT_HASH`/`LANE_A_RECEIPT_PATH`,
- *  unlike whatever mcp-verify happens to have installed. */
+/** The draft -01 statement and log owner key derived for the lane-A
+ *  receipt (test/fixtures/lane-a/PROVENANCE.md, "Draft -01 derivation"):
+ *  the pair that matches `LANE_A_RECEIPT_PATH`. */
 const STATEMENT_COSE_PATH = path.join(LANE_A_DIR, "statement.cose");
 const LOG_KEY_PATH = path.join(LANE_A_DIR, "log-key.xy.b64");
-/** The INSTALLED bundle's own receipt — used only by the "bundled fixture
- *  verifies under its own bundle" check, alongside `BUNDLED_STATEMENT_COSE_PATH`
- *  and `BUNDLED_ENTRY_ID` (read from the same installed `fixtures/self/`),
- *  never alongside the pinned/vendored constants above. */
-const BUNDLED_RECEIPT_PATH = path.join(VERIFY_FIXTURES_DIR, "receipt.cbor");
-const BUNDLED_STATEMENT_COSE_PATH = path.join(
-  VERIFY_FIXTURES_DIR,
-  "statement.cose",
-);
-const BUNDLED_ENTRY_ID = utf8OfFile(
-  path.join(VERIFY_FIXTURES_DIR, "entry-id.txt"),
-);
-/** The INSTALLED bundle's own log owner key. From mcp-verify 0.5.0 the
- *  release key is a fresh one (the publications log was re-created on the
- *  re-genesised lane A), so it no longer matches the vendored
- *  `LOG_KEY_PATH`; the bundle-verifies-under-its-own-terms check below
- *  reads the key from the same bundle as the receipt it checks. */
-const BUNDLED_LOG_KEY_PATH = path.join(VERIFY_FIXTURES_DIR, "log-key.xy.b64");
 const LANE_A_GENESIS_PATH = path.join(LANE_A_DIR, "genesis.cbor");
 const LANE_A_RECEIPT_PATH = path.join(LANE_A_DIR, "receipt-self.cbor");
 /** The synthetic buried-peak fixture's fabricated "latest" `logState`
@@ -554,7 +515,7 @@ describe("query_registration", () => {
             baseUrl: BASE_URL,
             bootstrapLogId: BOOTSTRAP_LOG_ID,
             logId: PUBLICATIONS_LOG_ID,
-            contentHash: SELF_CONTENT_HASH,
+            entryDigest: SELF_CONTENT_HASH,
           },
         }),
     );
@@ -597,7 +558,7 @@ describe("query_registration", () => {
             baseUrl: BASE_URL,
             bootstrapLogId: BOOTSTRAP_LOG_ID,
             logId: PUBLICATIONS_LOG_ID,
-            contentHash: UNKNOWN_CONTENT_HASH,
+            entryDigest: UNKNOWN_CONTENT_HASH,
           },
         }),
     );
@@ -628,7 +589,7 @@ describe("query_registration", () => {
             baseUrl: BASE_URL,
             bootstrapLogId: BOOTSTRAP_LOG_ID,
             logId: PUBLICATIONS_LOG_ID,
-            contentHash: SELF_CONTENT_HASH,
+            entryDigest: SELF_CONTENT_HASH,
           },
         }),
     );
@@ -704,7 +665,7 @@ describe("fetch_receipt", () => {
             baseUrl: BASE_URL,
             bootstrapLogId: BOOTSTRAP_LOG_ID,
             logId: contractForm,
-            contentHash: SELF_CONTENT_HASH,
+            entryDigest: SELF_CONTENT_HASH,
           },
         }),
     );
@@ -1092,8 +1053,7 @@ describe("fetch_accumulator", () => {
             },
             forReceipt: {
               receipt: { base64: base64OfFile(LANE_A_RECEIPT_PATH) },
-              payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
-              entryId: ENTRY_ID,
+              statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             },
           },
         }),
@@ -1119,7 +1079,7 @@ describe("fetch_accumulator", () => {
     assertNoEarliestFromBlock(history.calls);
   });
 
-  it("forReceipt without payload/entryId is missing_input before any JSON-RPC call, zero requests", async () => {
+  it("forReceipt without statement is missing_input before any JSON-RPC call, zero requests", async () => {
     const calls: string[] = [];
     const countingFetch = (async (
       input: Parameters<typeof fetch>[0],
@@ -1153,67 +1113,12 @@ describe("fetch_accumulator", () => {
     };
     expect(structured.problem.code).toBe("missing_input");
     expect(structured.problem.message).toBe(
-      "forReceipt needs payload and entryId (or grant true with the committed grant bytes) to recompute the receipt's peak",
+      "forReceipt needs statement (the Signed Statement as registered, or with grant true the committed grant bytes) to recompute the receipt's peak",
     );
     expect(calls).toHaveLength(0);
   });
 
-  it("forReceipt with grant:true and a raw grant payload, no entryId, is missing_input, zero requests", async () => {
-    const calls: string[] = [];
-    const countingFetch = (async (
-      input: Parameters<typeof fetch>[0],
-    ): Promise<Response> => {
-      calls.push(requestUrl(input));
-      throw new Error("no request should have been made");
-    }) as unknown as typeof fetch;
-
-    // A raw Forestrie-Grant v0 payload (no COSE wrapping, so no embedded
-    // idtimestamp) — arbitrary field values, since the handler must reject
-    // this before ever touching the receipt or the chain.
-    const rawGrantPayload = encodeGrantPayloadV0Canonical({
-      logId: new Uint8Array(16),
-      ownerLogId: new Uint8Array(16),
-      grant: new Uint8Array(8),
-      maxHeight: 0,
-      minGrowth: 0,
-      grantData: new Uint8Array(64),
-    });
-
-    const result = await withClient(
-      { fetchImpl: countingFetch, env: {} },
-      (client) =>
-        client.callTool({
-          name: "fetch_accumulator",
-          arguments: {
-            chain: {
-              rpcUrl: RPC_URL,
-              univocity: UNIVOCITY,
-              logId: PUBLICATIONS_LOG_ID,
-              chainId: CHAIN_ID,
-            },
-            forReceipt: {
-              receipt: { base64: base64OfFile(LANE_A_RECEIPT_PATH) },
-              payload: {
-                base64: Buffer.from(rawGrantPayload).toString("base64"),
-              },
-              grant: true,
-            },
-          },
-        }),
-    );
-
-    expect(result.isError).toBe(false);
-    const structured = result.structuredContent as {
-      problem: { code: string; message: string };
-    };
-    expect(structured.problem.code).toBe("missing_input");
-    expect(structured.problem.message).toBe(
-      "forReceipt.payload is a raw grant payload, which carries no idtimestamp; supply entryId (a Forestrie-Grant COSE Sign1 carries its own)",
-    );
-    expect(calls).toHaveLength(0);
-  });
-
-  it("forReceipt with grant:true and undecodable payload bytes is invalid_input, zero requests", async () => {
+  it("forReceipt with grant:true and undecodable statement bytes is invalid_input, zero requests", async () => {
     const calls: string[] = [];
     const countingFetch = (async (
       input: Parameters<typeof fetch>[0],
@@ -1236,11 +1141,11 @@ describe("fetch_accumulator", () => {
             },
             forReceipt: {
               receipt: { base64: base64OfFile(LANE_A_RECEIPT_PATH) },
-              // A plain COSE-signed statement — neither a Forestrie-Grant
-              // COSE Sign1 nor a raw grant payload CBOR map (same fixture,
-              // same "Grant payload must be a CBOR map" detail, as the
-              // verify_fetched_receipt grant:true test below).
-              payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+              // A plain COSE-signed statement: Signed-Statement-shaped, so it
+              // goes to the Forestrie-Grant COSE decoder, which refuses it
+              // (same fixture as the verify_fetched_receipt grant:true test
+              // below).
+              statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
               grant: true,
             },
           },
@@ -1254,7 +1159,7 @@ describe("fetch_accumulator", () => {
     expect(structured.problem.code).toBe("invalid_input");
     expect(
       structured.problem.message.startsWith(
-        "forReceipt.payload with grant true is neither a Forestrie-Grant COSE Sign1 nor a raw grant payload: ",
+        "forReceipt.statement with grant true: committedGrant is a Forestrie-Grant COSE Sign1 but failed to decode: ",
       ),
     ).toBe(true);
     expect(calls).toHaveLength(0);
@@ -1436,8 +1341,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { b64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { b64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-log-key",
               keyXy: { b64: utf8OfFile(LOG_KEY_PATH) },
@@ -1460,8 +1364,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { b64: "!!!! not base64 !!!!" },
+            statement: { b64: "!!!! not base64 !!!!" },
             trust: {
               root: "known-log-key",
               keyXy: { base64: utf8OfFile(LOG_KEY_PATH) },
@@ -1475,7 +1378,7 @@ describe("verify_fetched_receipt", () => {
     };
     expect(structured.problem.code).toBe("invalid_input");
     expect(structured.problem.message).toContain(
-      "payload.b64 is not valid base64",
+      "statement.b64 is not valid base64",
     );
   });
 
@@ -1491,8 +1394,7 @@ describe("verify_fetched_receipt", () => {
         name: "verify_fetched_receipt",
         args: {
           receiptUrl: "https://example.com/r",
-          entryId: ENTRY_ID,
-          payload: { base64: "AAAA" },
+          statement: { base64: "AAAA" },
           trust: { root: "known-log-key", keyXy: { xx: "AAAA" } },
         },
         expect: ["at trust.keyXy", "{b64: <standard base64>}", "{path:"],
@@ -1502,8 +1404,7 @@ describe("verify_fetched_receipt", () => {
         name: "verify_fetched_receipt",
         args: {
           receiptUrl: "https://example.com/r",
-          entryId: ENTRY_ID,
-          payload: { base64: "AAAA" },
+          statement: { base64: "AAAA" },
           trust: { root: "nope" },
         },
         expect: [
@@ -1515,8 +1416,7 @@ describe("verify_fetched_receipt", () => {
         name: "verify_fetched_receipt",
         args: {
           receiptUrl: "https://example.com/r",
-          entryId: ENTRY_ID,
-          payload: { base64: "AAAA" },
+          statement: { base64: "AAAA" },
           trust: { root: "genesis", fetch: true },
         },
         expect: ["at trust.genesis", "{b64: <standard base64>}"],
@@ -1527,8 +1427,7 @@ describe("verify_fetched_receipt", () => {
         name: "verify_fetched_receipt",
         args: {
           receiptUrl: "https://example.com/r",
-          entryId: ENTRY_ID,
-          payload: { base64: "AAAA" },
+          statement: { base64: "AAAA" },
           trust: { root: "known-accumulator" },
         },
         expect: [
@@ -1598,7 +1497,7 @@ describe("verify_fetched_receipt", () => {
             logId: PUBLICATIONS_LOG_ID,
             massifHeight: MASSIF_HEIGHT - 1,
             entryId: ENTRY_ID,
-            payload: { b64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { b64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-log-key",
               keyXy: { b64: utf8OfFile(LOG_KEY_PATH) },
@@ -1628,8 +1527,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { b64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { b64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: { root: "genesis", genesis: { path: LANE_A_GENESIS_PATH } },
           },
         }),
@@ -1654,8 +1552,7 @@ describe("verify_fetched_receipt", () => {
     // never substituted.
     const direct = await verifyReceipt({
       receipt: new Uint8Array(readFileSync(LANE_A_RECEIPT_PATH)),
-      payload: new Uint8Array(readFileSync(STATEMENT_COSE_PATH)),
-      entryId: ENTRY_ID,
+      statement: new Uint8Array(readFileSync(STATEMENT_COSE_PATH)),
       trust: {
         root: "genesis",
         genesis: new Uint8Array(readFileSync(LANE_A_GENESIS_PATH)),
@@ -1677,8 +1574,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-log-key",
               keyXy: { base64: utf8OfFile(LOG_KEY_PATH) },
@@ -1727,8 +1623,7 @@ describe("verify_fetched_receipt", () => {
     };
     const direct = await verifyReceipt({
       receipt: new Uint8Array(readFileSync(LANE_A_RECEIPT_PATH)),
-      payload: new Uint8Array(readFileSync(STATEMENT_COSE_PATH)),
-      entryId: ENTRY_ID,
+      statement: new Uint8Array(readFileSync(STATEMENT_COSE_PATH)),
       trust,
     });
     expect(structured.questions).toEqual(direct.questions);
@@ -1736,30 +1631,6 @@ describe("verify_fetched_receipt", () => {
     expect(stripCourierDiagnostics(structured.diagnostics)).toEqual(
       direct.diagnostics,
     );
-
-    // The INSTALLED mcp-verify's own bundled fixtures/self/ is a fresh
-    // self-registration every release — a different entry id, statement
-    // and receipt each time, and from 0.5.0 a different log owner key too
-    // — so it no longer pairs with ENTRY_ID, the vendored
-    // STATEMENT_COSE_PATH or LOG_KEY_PATH. This check reads its entry id,
-    // statement, receipt AND key all from that same installed bundle, and
-    // asserts only that the bundle verifies under its own terms (sealing
-    // and attribution ok) — not that it reproduces lane-A's specific
-    // questions, which was a coincidence of 0.4.0's fixture pairing.
-    const bundledDirect = await verifyReceipt({
-      receipt: new Uint8Array(readFileSync(BUNDLED_RECEIPT_PATH)),
-      payload: new Uint8Array(readFileSync(BUNDLED_STATEMENT_COSE_PATH)),
-      entryId: BUNDLED_ENTRY_ID,
-      trust: {
-        root: "known-log-key",
-        keyXy: new Uint8Array(
-          Buffer.from(utf8OfFile(BUNDLED_LOG_KEY_PATH), "base64"),
-        ),
-      },
-    });
-    expect(bundledDirect.ok).toBe(true);
-    expect(bundledDirect.questions["sealing"]?.status).toBe("ok");
-    expect(bundledDirect.questions["attribution"]?.status).toBe("ok");
   });
 
   it("known-accumulator, explicit chain: four requests, both courier diagnostics, split-view ok, binding explicit", async () => {
@@ -1772,8 +1643,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-accumulator",
               chain: {
@@ -1836,8 +1706,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-accumulator",
               chain: {
@@ -1884,8 +1753,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-accumulator",
               chain: {
@@ -1953,8 +1821,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-accumulator",
               chain: {
@@ -2006,8 +1873,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: { root: "genesis", fetch: true },
           },
         }),
@@ -2025,8 +1891,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: { root: "genesis", baseUrl: BASE_URL },
           },
         }),
@@ -2044,8 +1909,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: laneA.urls["receipt-self"],
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             grant: true,
             trust: {
               root: "known-log-key",
@@ -2059,13 +1923,13 @@ describe("verify_fetched_receipt", () => {
     const structured = result.structuredContent as VerifyStructured;
     expect(structured.ok).toBe(false);
     expect(structured.stage).toBe("parse");
-    // The self receipt's committed payload (statement.cose, a plain
-    // COSE-signed statement) is not a Forestrie-Grant (its COSE payload is
-    // not the 32-byte digest one carries), so verifyGrantReceipt fails at parse
-    // before any signature/inclusion check runs (checked directly against
-    // the verifier). Quoting the verifier's own reason verbatim.
+    // The self receipt's committed statement (statement.cose, a plain
+    // COSE-signed statement) is not a Forestrie-Grant (it carries no -65538
+    // fields), so verifyGrantReceipt fails at parse before any
+    // signature/inclusion check runs (checked directly against the
+    // verifier). Quoting the verifier's own reason verbatim.
     expect(structured.reason).toBe(
-      "committedGrant is a Forestrie-Grant COSE Sign1 but failed to decode: Forestrie-Grant COSE payload must be 32-byte digest",
+      "committedGrant is a Forestrie-Grant COSE Sign1 but failed to decode (grant_payload_mismatch): grant_payload_mismatch: -65538 is absent or not a byte string",
     );
     expect(structured.diagnostics.map((d) => d.code)).toContain(
       "receipt_fetched_from_operator",
@@ -2083,8 +1947,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: `${BASE_URL}/anything/receipt`,
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-log-key",
               keyXy: { base64: utf8OfFile(LOG_KEY_PATH) },
@@ -2110,8 +1973,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: `${BASE_URL}/anything/receipt`,
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-log-key",
               keyXy: { base64: utf8OfFile(LOG_KEY_PATH) },
@@ -2146,8 +2008,7 @@ describe("verify_fetched_receipt", () => {
             name: "verify_fetched_receipt",
             arguments: {
               receiptUrl: laneA.urls["receipt-self"],
-              entryId: ENTRY_ID,
-              payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+              statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
               trust: {
                 root: "known-accumulator",
                 chain: {
@@ -2194,8 +2055,7 @@ describe("verify_fetched_receipt", () => {
             name: "verify_fetched_receipt",
             arguments: {
               receiptUrl: laneA.urls["receipt-self"],
-              entryId: ENTRY_ID,
-              payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+              statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
               trust: {
                 root: "known-accumulator",
                 chain: {
@@ -2230,8 +2090,7 @@ describe("verify_fetched_receipt", () => {
             name: "verify_fetched_receipt",
             arguments: {
               receiptUrl: laneA.urls["receipt-self"],
-              entryId: ENTRY_ID,
-              payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+              statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
               trust: {
                 root: "known-accumulator",
                 chain: {
@@ -2283,8 +2142,7 @@ describe("verify_fetched_receipt", () => {
             name: "verify_fetched_receipt",
             arguments: {
               receiptUrl: laneA.urls["receipt-self"],
-              entryId: ENTRY_ID,
-              payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+              statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
               trust: {
                 root: "known-accumulator",
                 chain: {
@@ -2334,8 +2192,7 @@ describe("verify_fetched_receipt", () => {
           name: "verify_fetched_receipt",
           arguments: {
             receiptUrl: noCertReceiptUrl,
-            entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-accumulator",
               chain: {
@@ -2369,7 +2226,7 @@ describe("verify_fetched_receipt", () => {
               logId: PUBLICATIONS_LOG_ID,
               massifHeight: MASSIF_HEIGHT,
               entryId: ENTRY_ID,
-              payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+              statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
               trust: {
                 root: "known-accumulator",
                 chain: {

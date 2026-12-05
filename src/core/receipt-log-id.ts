@@ -21,10 +21,7 @@
  * fallback default, not a validation gate on receipts that carry no
  * certificate.
  */
-import {
-  decodeCborDeterministic,
-  decodeCborUnwrapCose,
-} from "@forestrie/encoding";
+import { decodeCborDeterministic, decodeCoseSign1 } from "@forestrie/encoding";
 import { toContractLogId } from "./endpoints.js";
 
 /** `@forestrie/delegation-cose`'s unprotected-header label for the nested
@@ -53,31 +50,17 @@ function formatUuid(hex32: string): string {
 export function decodeReceiptLogId(
   receipt: Uint8Array,
 ): { logId: string } | undefined {
-  let outer: unknown;
-  try {
-    outer = decodeCborUnwrapCose(receipt);
-  } catch {
-    return undefined;
-  }
-  if (!Array.isArray(outer) || outer.length < 2) return undefined;
+  const outer = decodeCoseSign1(receipt);
+  if (outer === null) return undefined;
 
-  const unprotected = outer[1];
-  if (!(unprotected instanceof Map)) return undefined;
-  const certificateBytes = unprotected.get(
+  const certificateBytes = outer.unprotected.get(
     RECEIPT_DELEGATION_CERTIFICATE_LABEL,
   );
   if (!(certificateBytes instanceof Uint8Array)) return undefined;
 
-  let certificate: unknown;
-  try {
-    certificate = decodeCborUnwrapCose(certificateBytes);
-  } catch {
-    return undefined;
-  }
-  if (!Array.isArray(certificate) || certificate.length < 3) return undefined;
-
-  const certificatePayloadBytes = certificate[2];
-  if (!(certificatePayloadBytes instanceof Uint8Array)) return undefined;
+  const certificate = decodeCoseSign1(certificateBytes);
+  if (certificate === null) return undefined;
+  const certificatePayloadBytes = certificate.payloadBstr;
 
   let certificatePayload: unknown;
   try {

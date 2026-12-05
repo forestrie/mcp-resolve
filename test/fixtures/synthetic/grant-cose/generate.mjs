@@ -4,8 +4,9 @@
  *
  * Wraps the verifier's frozen conformance grant (see
  * `node_modules/@forestrie/mcp-verify/fixtures/golden/manifest.json`) as a
- * Forestrie-Grant COSE Sign1 (Custodian transparent statement profile,
- * `@forestrie/receipt-verify`'s `decodeForestrieGrantCose`), signed with a
+ * Forestrie-Grant COSE Sign1 in the draft -01 form (protocol ADR-0072 D3:
+ * the grant's payload-form fields at -65538, the signed payload their inner
+ * hash, no -65537; `@forestrie/receipt-verify`'s `decodeForestrieGrantCose`), signed with a
  * PUBLISHED TEST-ONLY ES256 key. The grant inside is byte-identical to the
  * frozen fixture — only the COSE wrapper and signature are fabricated. See
  * this directory's PROVENANCE.md.
@@ -38,9 +39,10 @@ import {
   COSE_ALG_ES256,
   encodeCborDeterministic,
   encodeCoseSign1Raw,
-  encodeGrantPayloadV0Canonical,
+  encodeGrantPayload,
   encodeSigStructure,
 } from "@forestrie/encoding";
+import { grantCommitmentHashFromGrant } from "@forestrie/receipt-verify";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -62,13 +64,10 @@ const GOLDEN_MANIFEST_PATH = path.join(
 );
 
 /**
- * Forestrie-Grant COSE Sign1 unprotected header labels
- * (`@forestrie/receipt-verify` 1.0.0
- * `dist/forest-genesis-labels.js` — NOT re-exported from the package
- * index; `test/core/grant-leaf.test.ts` defines the same pair locally with
- * the same citation).
+ * Forestrie-Grant COSE Sign1 unprotected header label for the grant's
+ * payload-form fields. The idtimestamp label -65537 is retired
+ * (ADR-0072 D5): a receipt's ts-leaf-data carries it.
  */
-const HEADER_IDTIMESTAMP = -65537;
 const HEADER_FORESTRIE_GRANT_V0 = -65538;
 
 function fromHex(hex) {
@@ -147,13 +146,13 @@ export async function generate(outDir) {
   mkdirSync(outDir, { recursive: true });
 
   const manifest = JSON.parse(readFileSync(GOLDEN_MANIFEST_PATH, "utf8"));
-  const rawGrantBytes = encodeGrantPayloadV0Canonical(goldenGrant(manifest));
-  const idtimestampBe8 = fromHex(manifest.idtimestampBe8Hex);
+  const grant = goldenGrant(manifest);
+  const rawGrantBytes = encodeGrantPayload(grant);
 
   const { jwk, privateKey } = await loadOrCreateKey(outDir);
 
-  const digestBuffer = await crypto.subtle.digest("SHA-256", rawGrantBytes);
-  const digest = new Uint8Array(digestBuffer);
+  // The signed payload is the grant's inner hash (ADR-0072 D3).
+  const digest = await grantCommitmentHashFromGrant(grant);
 
   // Protected header: { 1 (alg): ES256 } — a canonical CBOR map with a
   // single integer key, via the package's own deterministic writer.
@@ -161,10 +160,7 @@ export async function generate(outDir) {
     new Map([[1, COSE_ALG_ES256]]),
   );
 
-  const unprotected = new Map([
-    [HEADER_FORESTRIE_GRANT_V0, rawGrantBytes],
-    [HEADER_IDTIMESTAMP, idtimestampBe8],
-  ]);
+  const unprotected = new Map([[HEADER_FORESTRIE_GRANT_V0, rawGrantBytes]]);
 
   const sigStructureBytes = encodeSigStructure(
     protectedMapBytes,
@@ -208,10 +204,9 @@ supplies one.
 The grant inside \`grant.cose\` is byte-identical to the verifier's frozen
 conformance grant (\`@forestrie/mcp-verify\`'s
 \`fixtures/golden/manifest.json\`, re-encoded here with
-\`encodeGrantPayloadV0Canonical\` exactly as
+\`encodeGrantPayload\` exactly as
 \`test/core/grant-leaf.test.ts\`'s \`goldenCommittedGrant()\` does): same
-\`logId\`/\`ownerLogId\`, same grant flags, same \`grantData\`, same
-idtimestamp (\`0202020202020202\`).
+\`logId\`/\`ownerLogId\`, same grant flags, same \`grantData\`.
 
 ## What is fabricated
 
@@ -220,13 +215,14 @@ Only the COSE Sign1 wrapper and its signature:
 - \`test-key.json\` is a PUBLISHED TEST-ONLY ES256 (P-256) key pair, as a
   JWK. ${TEST_KEY_WARNING}
 - \`grant.cose\` wraps the grant above as a Forestrie-Grant COSE Sign1
-  (Custodian transparent statement profile,
+  in the draft -01 form (protocol ADR-0072 D3, D5;
   \`@forestrie/receipt-verify\`'s \`decodeForestrieGrantCose\`):
   - protected header \`{ alg: ES256 }\`;
-  - unprotected header carries the raw grant CBOR at label \`-65538\`
-    (\`HEADER_FORESTRIE_GRANT_V0\`) and the idtimestamp
-    (\`0202020202020202\`) at label \`-65537\` (\`HEADER_IDTIMESTAMP\`);
-  - payload is the 32-byte SHA-256 digest of the embedded grant bytes;
+  - unprotected header carries the grant's payload-form fields (keys 1 to
+    6) at label \`-65538\` (\`HEADER_FORESTRIE_GRANT_V0\`), and nothing
+    else: the idtimestamp is read from the receipt (label \`-65537\` is
+    retired);
+  - payload is the 32-byte inner hash of those fields;
   - the signature is a genuine ES256 signature from \`test-key.json\` over
     the standard COSE Sig_structure — honestly signed, even though
     \`decodeForestrieGrantCose\` itself does not check it.

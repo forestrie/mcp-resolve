@@ -262,7 +262,7 @@ describe.skipIf(!FORESTRIE_LIVE)("live: checkpoint history", () => {
             logId: PUBLICATIONS_LOG_ID,
             massifHeight: MASSIF_HEIGHT,
             entryId: ENTRY_ID,
-            payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+            statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             trust: {
               root: "known-accumulator",
               chain: explicitChain({ fromBlock: FIRST_CHECKPOINT_BLOCK }),
@@ -325,8 +325,7 @@ describe.skipIf(!FORESTRIE_LIVE)("live: checkpoint history", () => {
             chain: explicitChain({ fromBlock: FIRST_CHECKPOINT_BLOCK }),
             forReceipt: {
               receipt: { base64: base64OfFile(LANE_A_RECEIPT_PATH) },
-              payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
-              entryId: ENTRY_ID,
+              statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
             },
           },
         }),

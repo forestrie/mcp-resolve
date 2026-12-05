@@ -1,0 +1,26 @@
+{
+  "owner": {
+    "key_ops": [
+      "sign"
+    ],
+    "ext": true,
+    "kty": "EC",
+    "x": "3RMFLJS1gq6qxN0PvV5TeWzOGZFs194jLfYY4gkkX80",
+    "y": "SIRaD1Su8KUNYpgJ3GIZWokdH-_OB13pyNawWLWZp_k",
+    "crv": "P-256",
+    "d": "rVr8atcGywc8592lxzNeMMfPF4EclVyk86pCBvArxtk",
+    "warning": "TEST ONLY. This private key is published in a public repository to sign synthetic test fixtures. It must never be trusted, registered, or used to sign anything else."
+  },
+  "sealer": {
+    "key_ops": [
+      "sign"
+    ],
+    "ext": true,
+    "kty": "EC",
+    "x": "OCBv4RahjhrZQanl7lzQLIU0UGJ0ekZbBLYh5STCHtE",
+    "y": "1Z6sXpRg1jA42rbIHxinUKHQu6NkKIsmMrm9NdOE24E",
+    "crv": "P-256",
+    "d": "HHL0IWcZHcqpF-OVmzbZJV5_k2OTqFVeJucqhQYcp3w",
+    "warning": "TEST ONLY. This private key is published in a public repository to sign synthetic test fixtures. It must never be trusted, registered, or used to sign anything else."
+  }
+}

@@ -1,11 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  encodeCborDeterministic,
-  encodeProblemDetailsCbor,
-  type ProblemDetail,
-} from "@forestrie/encoding";
+import { encodeCborDeterministic } from "@forestrie/encoding";
 import { describe, expect, it } from "vitest";
 import { classify } from "../../src/core/index.js";
 
@@ -21,8 +17,10 @@ function textBody(text: string): Uint8Array {
   return new TextEncoder().encode(text);
 }
 
-function problemBody(fields: ProblemDetail): Uint8Array {
-  return encodeProblemDetailsCbor(fields);
+/** An RFC 9457 problem as canopy-api serves it: a string-keyed CBOR map
+ *  (`@forestrie/encoding` no longer ships a problem-details encoder). */
+function problemBody(fields: Record<string, unknown>): Uint8Array {
+  return encodeCborDeterministic(new Map(Object.entries(fields)));
 }
 
 describe("classify", () => {

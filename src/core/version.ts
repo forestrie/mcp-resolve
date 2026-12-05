@@ -11,12 +11,12 @@
  */
 
 /** Keep in sync with package.json#version. Asserted by test/node/mcp-smoke. */
-export const PACKAGE_VERSION = "0.5.0";
+export const PACKAGE_VERSION = "0.6.0";
 
 /** Keep in sync with package.json#dependencies["@forestrie/mcp-verify"] — the
  *  verifier this package composes with. Asserted by
  *  test/core/version.test.ts. */
-export const VERIFIER_VERSION = "0.8.1";
+export const VERIFIER_VERSION = "0.9.0";
 
 /** Keep in sync with package.json#dependencies["@forestrie/chain-rpc"] —
  *  the injectable-`fetchImpl` JSON-RPC helpers `src/net/chain.ts`'s
@@ -31,11 +31,11 @@ export const SCRAPI_CLIENT_VERSION = "0.2.5";
  *  (for encodeKnownAccumulator, the FOREST_GENESIS_LABEL_* constants,
  *  decodeChainBindingFromGenesis and decodeTrustRootDetailsFromGenesis).
  *  Asserted by test/core/version.test.ts. */
-export const RECEIPT_VERIFY_VERSION = "3.3.0";
+export const RECEIPT_VERIFY_VERSION = "4.1.0";
 
 /** Keep in sync with package.json#dependencies["@forestrie/encoding"].
  *  Asserted by test/core/version.test.ts. */
-export const ENCODING_VERSION = "0.10.0";
+export const ENCODING_VERSION = "0.16.0";
 
 /**
  * This package's identity as the courier that fetches for

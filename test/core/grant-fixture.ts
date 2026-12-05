@@ -10,14 +10,11 @@
  * published exports (only `"."` and `"./server"` are).
  */
 import { readFileSync } from "node:fs";
-import {
-  encodeGrantPayloadV0Canonical,
-  type Grant,
-} from "@forestrie/encoding";
+import { encodeGrantPayload, type Grant } from "@forestrie/encoding";
 import { indexHeight } from "@forestrie/merklelog";
 import {
+  decodeInclusionReceipt,
   encodeKnownAccumulator,
-  parseReceipt,
   peakMMRIndexes,
 } from "@forestrie/receipt-verify";
 import { toContractLogId } from "../../src/core/index.js";
@@ -32,7 +29,7 @@ export function readFixture(relative: string): Uint8Array {
 export type GoldenManifest = {
   logId: string;
   grantDataHex: string;
-  idtimestampBe8Hex: string;
+  idtimestamp: string;
 };
 
 export const GOLDEN_MANIFEST = JSON.parse(
@@ -73,16 +70,10 @@ export function goldenGrant(): Grant {
 
 /** The golden committed grant as raw Forestrie-Grant v0 payload CBOR — NOT
  *  a Forestrie-Grant COSE Sign1. This is what `goldenCommittedGrant()`
- *  builds in the verifier's own fixtures (`encodeGrantPayloadV0Canonical`,
- *  no COSE wrapping), confirmed by `verify-grant-receipt.test.ts` always
- *  supplying `entryId` alongside it — a raw payload carries no embedded
- *  idtimestamp. */
+ *  builds in the verifier's own fixtures (`encodeGrantPayload`, no COSE
+ *  wrapping). The idtimestamp is the receipt's, not the grant's. */
 export function goldenCommittedGrant(): Uint8Array {
-  return encodeGrantPayloadV0Canonical(goldenGrant());
-}
-
-export function goldenEntryId(): string {
-  return `${GOLDEN_MANIFEST.idtimestampBe8Hex}0000000000000001`;
+  return encodeGrantPayload(goldenGrant());
 }
 
 export const RECEIPT = () => readFixture("golden/grant-receipt.cbor");
@@ -118,8 +109,8 @@ export function knownAccumulatorSnapshot(
   peak: Uint8Array,
   receipt: Uint8Array,
 ) {
-  const { proof } = parseReceipt(receipt);
-  const leafMmrIndex = proof.mmrIndex ?? proof.leafIndex ?? 0n;
+  const proof = decodeInclusionReceipt(receipt).proofs[0]!;
+  const leafMmrIndex = proof.mmrIndex;
   const node = inclusionWalkEnd(leafMmrIndex, proof.path.length);
   const size = node + 1n;
   const accumulator = peakMMRIndexes(size - 1n).map((i) =>

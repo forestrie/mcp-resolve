@@ -9,13 +9,12 @@
  * than imported.
  */
 import {
-  encodeGrantPayloadV0Canonical,
+  encodeGrantPayload,
   decodeGrantPayload,
   type Grant,
 } from "@forestrie/encoding";
 import {
   encodeKnownAccumulator,
-  entryIdHexToIdtimestampBe8,
   grantCommitmentHashFromGrant,
 } from "@forestrie/receipt-verify";
 import {
@@ -43,7 +42,7 @@ function readFixture(relative: string): Uint8Array {
 type GoldenManifest = {
   logId: string;
   grantDataHex: string;
-  idtimestampBe8Hex: string;
+  idtimestamp: string;
 };
 
 const GOLDEN_MANIFEST = JSON.parse(
@@ -83,11 +82,7 @@ function goldenGrant(): Grant {
 }
 
 function goldenCommittedGrant(): Uint8Array {
-  return encodeGrantPayloadV0Canonical(goldenGrant());
-}
-
-function goldenEntryId(): string {
-  return `${GOLDEN_MANIFEST.idtimestampBe8Hex}0000000000000001`;
+  return encodeGrantPayload(goldenGrant());
 }
 
 const GENESIS = () => readFixture("golden/grant-genesis.cbor");
@@ -99,8 +94,7 @@ const RECEIPT = () => readFixture("golden/grant-receipt.cbor");
 async function deriveSnapshot(): Promise<Uint8Array> {
   const { peak, leafIndex } = await recomputeReceiptPeak({
     receiptCbor: RECEIPT(),
-    idtimestampBe8: entryIdHexToIdtimestampBe8(goldenEntryId()),
-    inner: await grantCommitmentHashFromGrant(
+    entryDigest: await grantCommitmentHashFromGrant(
       decodeGrantPayload(goldenCommittedGrant()),
     ),
   });
@@ -134,20 +128,17 @@ describe("verifyFetched — genesis root, supplied", () => {
   it("passes the verifier's fields through unaltered and appends one diagnostic", async () => {
     const receipt = RECEIPT();
     const committedGrant = goldenCommittedGrant();
-    const entryId = goldenEntryId();
     const trust: TrustRoot = { root: "genesis", genesis: GENESIS() };
 
     const direct = await verifyGrantReceipt({
       receipt,
       committedGrant,
-      entryId,
       trust,
     });
     const fetched = await verifyFetched({
       kind: "grant",
       receipt,
       committedGrant,
-      entryId,
       trust,
       rootProvenance: "supplied",
     });
@@ -174,7 +165,6 @@ describe("verifyFetched — known-accumulator root, chain-read", () => {
   it("appends both courier diagnostics, in order", async () => {
     const receipt = RECEIPT();
     const committedGrant = goldenCommittedGrant();
-    const entryId = goldenEntryId();
     const trust: TrustRoot = {
       root: "known-accumulator",
       accumulator: await deriveSnapshot(),
@@ -183,14 +173,12 @@ describe("verifyFetched — known-accumulator root, chain-read", () => {
     const direct = await verifyGrantReceipt({
       receipt,
       committedGrant,
-      entryId,
       trust,
     });
     const fetched = await verifyFetched({
       kind: "grant",
       receipt,
       committedGrant,
-      entryId,
       trust,
       rootProvenance: "chain-read",
     });
@@ -214,7 +202,6 @@ describe("verifyFetched — known-accumulator root, chain-read", () => {
   it("summarizeFetched starts with the provenance line and ends with the verifier's summary", async () => {
     const receipt = RECEIPT();
     const committedGrant = goldenCommittedGrant();
-    const entryId = goldenEntryId();
     const trust: TrustRoot = {
       root: "known-accumulator",
       accumulator: await deriveSnapshot(),
@@ -223,14 +210,12 @@ describe("verifyFetched — known-accumulator root, chain-read", () => {
     const direct = await verifyGrantReceipt({
       receipt,
       committedGrant,
-      entryId,
       trust,
     });
     const fetched = await verifyFetched({
       kind: "grant",
       receipt,
       committedGrant,
-      entryId,
       trust,
       rootProvenance: "chain-read",
     });
