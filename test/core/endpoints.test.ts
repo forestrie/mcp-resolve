@@ -179,6 +179,21 @@ describe("toContractLogId", () => {
     expect(() => toContractLogId("not-a-log-id")).toThrow(EndpointError);
     expect(() => toContractLogId("abc")).toThrow(EndpointError);
   });
+
+  it("refuses a 32-byte id whose high half is not zero (ADR-0076), never reading its low half", () => {
+    const low = "660e8400e29b41d4a716446655440001";
+    for (const high of [
+      "01000000000000000000000000000000",
+      "00000000000000000000000000000001",
+    ]) {
+      expect(() => toContractLogId(`${high}${low}`)).toThrow(
+        /non-zero high half/,
+      );
+      expect(() => toContractLogId(`0x${high}${low}`)).toThrow(
+        /non-zero high half/,
+      );
+    }
+  });
 });
 
 describe("logStateCalldata", () => {
