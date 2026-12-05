@@ -27,6 +27,7 @@ import {
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  recomputePeakForReceipt,
   summarizeFetched,
   verifyFetched,
   type FetchedVerifyResult,
@@ -123,6 +124,41 @@ function assertSameVerifierFields(
   expect(fetched.anchor).toEqual(direct.anchor);
   expect(fetched.verifier).toEqual(direct.verifier);
 }
+
+/**
+ * The protocol's own known answers for a statement receipt's peak
+ * (`test/fixtures/protocol/inclusion-receipts-statement.json`, copied from
+ * forestrie/protocol's `inclusion_receipts`). The statements there carry a
+ * tag, an unprotected label or neither, so the -01 entry-digest (D2: the
+ * data-hash of the committed envelope) is told apart from a SHA-256 of the
+ * statement's raw bytes, which only the untagged, label-free form equals.
+ */
+describe("recomputePeakForReceipt — protocol statement vectors", () => {
+  type StatementVectorRow = {
+    name: string;
+    statement_hex: string;
+    receipt_hex: string;
+    peak_hex: string;
+  };
+  const { rows } = JSON.parse(
+    readFileSync(
+      `${repoRoot}test/fixtures/protocol/inclusion-receipts-statement.json`,
+      "utf8",
+    ),
+  ) as { rows: StatementVectorRow[] };
+
+  it.each(rows.map((r) => [r.name, r] as const))(
+    "%s recomputes the protocol's peak",
+    async (_name, row) => {
+      const peak = await recomputePeakForReceipt({
+        kind: "payload",
+        receipt: new Uint8Array(Buffer.from(row.receipt_hex, "hex")),
+        statement: new Uint8Array(Buffer.from(row.statement_hex, "hex")),
+      });
+      expect(Buffer.from(peak).toString("hex")).toBe(row.peak_hex);
+    },
+  );
+});
 
 describe("verifyFetched — genesis root, supplied", () => {
   it("passes the verifier's fields through unaltered and appends one diagnostic", async () => {
