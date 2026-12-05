@@ -118,7 +118,7 @@ const LogIdSchema = z
   .string()
   .min(1)
   .describe(
-    "UUID (with dashes), or a 16/32-byte hex log id; sent to the operator in UUID form",
+    "UUID (with dashes), or a hex log id: 16 bytes, or 32 bytes with 16 leading zero bytes (a UUID padded left, ADR-0076; a non-zero high half is refused); sent to the operator in UUID form",
   );
 
 const EntryIdSchema = z
