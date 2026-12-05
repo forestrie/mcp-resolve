@@ -112,6 +112,29 @@ describe("grantLeafInputs — unprotected header key order", () => {
   });
 });
 
+describe("grantLeafInputs — raw grant payloads the protocol refuses", () => {
+  // ADR-0076 and the fixed widths (log-authority-and-grants.md section 2.1):
+  // a verifier refuses these with grant_payload_mismatch, so a raw grant
+  // must not be given the entry-digest of its zero-padded twin.
+  const { rows } = JSON.parse(
+    readFileSync(
+      `${new URL("../fixtures/protocol/", import.meta.url).pathname}grant-payload-rejects.json`,
+      "utf8",
+    ),
+  ) as { rows: { name: string; grant_payload_hex: string }[] };
+
+  it.each(rows.map((r) => [r.name, r] as const))(
+    "%s is refused",
+    async (_name, row) => {
+      await expect(
+        grantLeafInputs(
+          new Uint8Array(Buffer.from(row.grant_payload_hex, "hex")),
+        ),
+      ).rejects.toBeInstanceOf(GrantLeafInputError);
+    },
+  );
+});
+
 describe("grantLeafInputs — undecodable committedGrant", () => {
   it("throws undecodable with a non-empty detail", async () => {
     let caught: unknown;

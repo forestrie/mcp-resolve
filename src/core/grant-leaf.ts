@@ -12,8 +12,8 @@
 import {
   decodeForestrieGrantCose,
   grantCommitmentHashFromGrant,
+  grantFieldsInnerHash,
 } from "@forestrie/receipt-verify";
-import { decodeGrantPayload, type Grant } from "@forestrie/encoding";
 
 /** Thrown by `grantLeafInputs` for a `committedGrant` it cannot derive an
  *  entry-digest from. `detail` is the decoder's own error message, so
@@ -41,21 +41,21 @@ function looksLikeSignedStatement(bytes: Uint8Array): boolean {
 }
 
 /**
- * Mirrors `@forestrie/mcp-verify`'s `decodeCommittedGrant`
- * (`src/core/verify-grant-receipt.ts`), which is not exported: a Signed
- * Statement shape goes to `decodeForestrieGrantCose` and stays there (its
- * refusal is surfaced, not retried as a raw payload), anything else is read
- * as raw grant payload CBOR.
- *
- * `test/core/grant-leaf.test.ts` pins this to the verifier's own
- * `verifyGrantReceipt`, so a change in the verifier's dispatch is a red
- * test, not a silent drift. Delete this copy if the verifier ever exports
- * its own.
+ * The grant leaf's entry-digest. A Signed Statement shape goes to
+ * `decodeForestrieGrantCose` and stays there (its refusal is surfaced, not
+ * retried as a raw payload); anything else is raw grant payload CBOR and is
+ * hashed by receipt-verify's `grantFieldsInnerHash`, which refuses what
+ * every verifier refuses (the fixed field widths, and a log id whose high
+ * 16 bytes are not zero, protocol ADR-0076), where decoding to a `Grant`
+ * would pad or truncate it into a valid twin.
  */
-async function decodeCommittedGrant(bytes: Uint8Array): Promise<Grant> {
-  if (looksLikeSignedStatement(bytes)) {
+export async function grantLeafInputs(
+  committedGrant: Uint8Array,
+): Promise<{ entryDigest: Uint8Array }> {
+  if (looksLikeSignedStatement(committedGrant)) {
     try {
-      return (await decodeForestrieGrantCose(bytes)).grant;
+      const { grant } = await decodeForestrieGrantCose(committedGrant);
+      return { entryDigest: await grantCommitmentHashFromGrant(grant) };
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       throw new GrantLeafInputError(
@@ -65,7 +65,7 @@ async function decodeCommittedGrant(bytes: Uint8Array): Promise<Grant> {
     }
   }
   try {
-    return decodeGrantPayload(bytes);
+    return { entryDigest: await grantFieldsInnerHash(committedGrant) };
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     throw new GrantLeafInputError(
@@ -73,16 +73,4 @@ async function decodeCommittedGrant(bytes: Uint8Array): Promise<Grant> {
       detail,
     );
   }
-}
-
-/**
- * The grant leaf's entry-digest: the verifier's own
- * `grantCommitmentHashFromGrant(grant)`, over a grant decoded by the
- * dispatch above.
- */
-export async function grantLeafInputs(
-  committedGrant: Uint8Array,
-): Promise<{ entryDigest: Uint8Array }> {
-  const grant = await decodeCommittedGrant(committedGrant);
-  return { entryDigest: await grantCommitmentHashFromGrant(grant) };
 }
