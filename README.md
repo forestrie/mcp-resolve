@@ -80,13 +80,17 @@ shasum -a 256 node_modules/@forestrie/mcp-verify/fixtures/self/statement.cose
 Signed Statement as registered) replaces `payload`, no call takes an entry
 id for verification (the idtimestamp and MMR index come from the receipt),
 and the registration status id is the statement's entry-digest, not a hash
-of its raw bytes. The one-line results were recorded on 2026-09-22 against
-the published draft -00 0.5.0 bundle and have not been re-run: a -01 run
-needs a lane that runs -01.
+of its raw bytes. The one-line results below are illustrative of draft -00
+outputs: they were recorded on 2026-09-22 against the published 0.5.0
+bundle, whose `query_registration` took `contentHash` and
+`verify_fetched_receipt` took `payload` and `entryId`. The sample entry
+id and the `fixtures/self` statement are -00 artefacts and will not
+reproduce under -01. They are re-recorded after the first -01 lane run,
+as part of the release.
 
-The sequence, with the arguments as JSON and the one-line result each
-call returned when run on 2026-09-22 against the published 0.5.0 bundle
-(its entry id is `a0caa672b7030b000000000000000001`, read from the
+The sequence, with the -01 arguments as JSON and the one-line result each
+call returned (as -00 calls) when run on 2026-09-22 against the published
+0.5.0 bundle (its entry id is `a0caa672b7030b000000000000000001`, read from the
 `receiptUrl`):
 
 1. `fetch_scitt_configuration {"baseUrl": "https://api-a.forest-2.forestrie.dev"}`
