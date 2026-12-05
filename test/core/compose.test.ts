@@ -131,7 +131,8 @@ function assertSameVerifierFields(
  * forestrie/protocol's `inclusion_receipts`). The statements there carry a
  * tag, an unprotected label or neither, so the -01 entry-digest (D2: the
  * data-hash of the committed envelope) is told apart from a SHA-256 of the
- * statement's raw bytes, which only the untagged, label-free form equals.
+ * statement's raw bytes, which only the tagged form with an empty
+ * unprotected header equals.
  */
 describe("recomputePeakForReceipt — protocol statement vectors", () => {
   type StatementVectorRow = {
