@@ -1957,7 +1957,7 @@ async function handleVerifyFetchedReceipt(
           "statement is required (the committed grant bytes) to verify a grant receipt",
       });
     }
-    const committedGrant = resolveBytes(args.statement, "committedGrant");
+    const committedGrant = resolveBytes(args.statement, "statement");
     runVerify = (verifyTrust, verifyRootProvenance) =>
       verifyFetched({
         kind: "grant",
