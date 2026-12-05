@@ -1165,6 +1165,47 @@ describe("fetch_accumulator", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("forReceipt with statement bytes that are not a Signed Statement is invalid_input, zero requests", async () => {
+    const calls: string[] = [];
+    const countingFetch = (async (
+      input: Parameters<typeof fetch>[0],
+    ): Promise<Response> => {
+      calls.push(requestUrl(input));
+      throw new Error("no request should have been made");
+    }) as unknown as typeof fetch;
+
+    const result = await withClient(
+      { fetchImpl: countingFetch, env: {} },
+      (client) =>
+        client.callTool({
+          name: "fetch_accumulator",
+          arguments: {
+            chain: {
+              rpcUrl: RPC_URL,
+              univocity: UNIVOCITY,
+              logId: PUBLICATIONS_LOG_ID,
+              chainId: CHAIN_ID,
+            },
+            forReceipt: {
+              receipt: { base64: base64OfFile(LANE_A_RECEIPT_PATH) },
+              // The -00 argument: a bare payload, not the Signed Statement.
+              statement: { base64: Buffer.from([1, 2, 3]).toString("base64") },
+            },
+          },
+        }),
+    );
+
+    expect(result.isError).toBe(false);
+    const structured = result.structuredContent as {
+      problem: { code: string; message: string };
+    };
+    expect(structured.problem.code).toBe("invalid_input");
+    expect(
+      structured.problem.message.startsWith("forReceipt.statement: "),
+    ).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
   // The positive forReceipt+grant path (a grant receipt whose recomputed
   // peak is checked against the accumulator, with a history fallback) is
   // NOT re-tested here: `test/core/grant-leaf.test.ts` (a) cross-checks

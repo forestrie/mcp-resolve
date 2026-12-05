@@ -21,8 +21,10 @@ import {
   type TrustRoot,
 } from "@forestrie/mcp-verify";
 import {
+  ReceiptRefusal,
   decodeTrustRootDetailsFromGenesis,
   extractKs256DelegationDigest,
+  statementEntryDigest,
 } from "@forestrie/receipt-verify";
 import {
   EndpointError,
@@ -1348,8 +1350,10 @@ async function handleFetchAccumulator(
   // forReceipt's inputs are validated before any JSON-RPC call: a statement
   // receipt needs the statement as registered; a grant receipt's
   // entry-digest is derived by `grantLeafInputs` (`../core/grant-leaf.js`),
-  // whose `GrantLeafInputError` is mapped to a problem here. Both BEFORE the
-  // accumulator read, so either failure is zero-request.
+  // whose `GrantLeafInputError` is mapped to a problem here. A statement
+  // that `statementEntryDigest` refuses (a `ReceiptRefusal`) is mapped the
+  // same way. All BEFORE the accumulator read, so every such failure is
+  // zero-request.
   let leafInput:
     | {
         kind: "payload";
@@ -1392,6 +1396,19 @@ async function handleFetchAccumulator(
         throw err;
       }
     } else {
+      // Checked here only so a refused statement is invalid_input with no
+      // request; `recomputePeakForReceipt` derives the digest again.
+      try {
+        await statementEntryDigest(statementBytes);
+      } catch (err) {
+        if (err instanceof ReceiptRefusal) {
+          return problemResult("fetch_accumulator", {
+            code: "invalid_input",
+            message: `forReceipt.statement: ${err.message}`,
+          });
+        }
+        throw err;
+      }
       leafInput = { kind: "payload", receiptBytes, statementBytes };
     }
   }
