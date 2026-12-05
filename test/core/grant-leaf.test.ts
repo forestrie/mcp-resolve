@@ -83,6 +83,35 @@ describe("grantLeafInputs — cross-check against the verifier", () => {
   });
 });
 
+describe("grantLeafInputs — unprotected header key order", () => {
+  it("a transparent grant whose unprotected keys are out of canonical order (-65538 before 394) gives the same entry-digest", async () => {
+    // The unprotected header is not committed (ADR-0072 D2, ADR-0077), so a
+    // holder attaching receipts with a generic COSE library may write it in
+    // any order; receipt-verify's decoder accepts that.
+    const canonical = readGrantCoseFixture();
+    // 84 | 43 a10126 | a1 3a00010001 5898 <152 bytes> | payload, signature
+    const protectedEnd = 5;
+    expect(canonical[protectedEnd]).toBe(0xa1);
+    const label = [0x3a, 0x00, 0x01, 0x00, 0x01];
+    const embeddedStart = protectedEnd + 1 + label.length;
+    const embeddedEnd = embeddedStart + 2 + 152;
+    const reordered = new Uint8Array([
+      ...canonical.subarray(0, protectedEnd),
+      0xa2,
+      ...canonical.subarray(protectedEnd + 1, embeddedEnd),
+      0x19,
+      0x01,
+      0x8a,
+      0x80,
+      ...canonical.subarray(embeddedEnd),
+    ]);
+
+    const fromCanonical = await grantLeafInputs(canonical);
+    const fromReordered = await grantLeafInputs(reordered);
+    expect(fromReordered.entryDigest).toEqual(fromCanonical.entryDigest);
+  });
+});
+
 describe("grantLeafInputs — undecodable committedGrant", () => {
   it("throws undecodable with a non-empty detail", async () => {
     let caught: unknown;

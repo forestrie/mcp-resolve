@@ -13,12 +13,7 @@ import {
   decodeForestrieGrantCose,
   grantCommitmentHashFromGrant,
 } from "@forestrie/receipt-verify";
-import {
-  CborTag,
-  decodeCborDeterministic,
-  decodeGrantPayload,
-  type Grant,
-} from "@forestrie/encoding";
+import { decodeGrantPayload, type Grant } from "@forestrie/encoding";
 
 /** Thrown by `grantLeafInputs` for a `committedGrant` it cannot derive an
  *  entry-digest from. `detail` is the decoder's own error message, so
@@ -34,17 +29,15 @@ export class GrantLeafInputError extends Error {
   }
 }
 
-/** Does the top-level CBOR item have a Signed Statement's shape: a
- *  4-element array, tag 18 or none? A raw grant payload is always a CBOR
- *  map, so this tells the two apart. */
+/** Does the top-level CBOR item have a Signed Statement's shape: an
+ *  optional tag 18, then a 4-element array head? Decided from the outer
+ *  heads only, not by decoding the whole item deterministically: the
+ *  unprotected header is not committed (ADR-0072 D2, ADR-0077), so its key
+ *  order is not ours to refuse. A raw grant payload is always a CBOR map,
+ *  so this tells the two apart. */
 function looksLikeSignedStatement(bytes: Uint8Array): boolean {
-  try {
-    let raw: unknown = decodeCborDeterministic(bytes);
-    if (raw instanceof CborTag && raw.tag === 18) raw = raw.value;
-    return Array.isArray(raw) && raw.length === 4;
-  } catch {
-    return false;
-  }
+  const head = bytes[0] === 0xd2 ? 1 : 0;
+  return bytes[head] === 0x84;
 }
 
 /**
