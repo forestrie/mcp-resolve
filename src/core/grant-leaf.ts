@@ -6,12 +6,15 @@
  * which `@forestrie/mcp-verify` keeps private. The idtimestamp is read from
  * the receipt (D1), so no entry id is taken.
  *
- * The dispatch is NOT pinned to the verifier's. `looksLikeSignedStatement`
- * reads only the outer heads, so a transparent grant whose unprotected
- * keys are out of order is hashed here; mcp-verify 0.9.0's own check
- * decodes the whole item deterministically and sends that grant down its
- * raw path, where `verifyGrantReceipt` refuses it. The two agree again
- * only once mcp-verify takes the same outer-head check.
+ * The dispatch is the verifier's own rule (`looksLikeRawGrantPayload` in
+ * mcp-verify's `src/core/verify-grant-receipt.ts`): a first byte of CBOR
+ * major type 5, a map, is a raw grant payload, and anything else goes to
+ * the COSE decoder. Neither package decodes the whole item to choose, so
+ * a transparent grant whose unprotected keys are out of order (the header
+ * is not committed, ADR-0072 D4, ADR-0077) is a COSE grant to both, and a
+ * Sign1 whose head is not in shortest form is refused by the COSE decoder
+ * in both. `test/core/grant-leaf.test.ts` runs both packages over those
+ * bytes and asserts the same path and verdict.
  *
  * No `node:*` here: this module is reachable from `src/core/index.ts`,
  * which the browser-safety gate bundles for `platform: "browser"`.
@@ -36,21 +39,19 @@ export class GrantLeafInputError extends Error {
   }
 }
 
-/** Does the top-level CBOR item have a Signed Statement's shape: an
- *  optional tag 18, then a 4-element array head? Decided from the outer
- *  heads only, not by decoding the whole item deterministically: the
- *  unprotected header is not committed (ADR-0072 D2, ADR-0077), so its key
- *  order is not ours to refuse. A raw grant payload is always a CBOR map,
- *  so this tells the two apart. */
-function looksLikeSignedStatement(bytes: Uint8Array): boolean {
-  const head = bytes[0] === 0xd2 ? 1 : 0;
-  return bytes[head] === 0x84;
+/** Is the top-level CBOR item a map (major type 5)? A raw grant payload
+ *  always is, and a Forestrie-Grant COSE Sign1, tagged or not, never is.
+ *  Only the first byte is read, as mcp-verify reads it, so the two
+ *  packages send every input down the same path. */
+function looksLikeRawGrantPayload(bytes: Uint8Array): boolean {
+  const first = bytes[0];
+  return first !== undefined && first >> 5 === 5;
 }
 
 /**
- * The grant leaf's entry-digest. A Signed Statement shape goes to
+ * The grant leaf's entry-digest. Anything but a CBOR map goes to
  * `decodeForestrieGrantCose` and stays there (its refusal is surfaced, not
- * retried as a raw payload); anything else is raw grant payload CBOR and is
+ * retried as a raw payload); a map is raw grant payload CBOR and is
  * hashed by receipt-verify's `grantFieldsInnerHash`, which refuses what
  * every verifier refuses (the fixed field widths, and a log id whose high
  * 16 bytes are not zero, protocol ADR-0076), where decoding to a `Grant`
@@ -59,7 +60,7 @@ function looksLikeSignedStatement(bytes: Uint8Array): boolean {
 export async function grantLeafInputs(
   committedGrant: Uint8Array,
 ): Promise<{ entryDigest: Uint8Array }> {
-  if (looksLikeSignedStatement(committedGrant)) {
+  if (!looksLikeRawGrantPayload(committedGrant)) {
     try {
       const { grant } = await decodeForestrieGrantCose(committedGrant);
       return { entryDigest: await grantCommitmentHashFromGrant(grant) };
