@@ -158,13 +158,37 @@ describe("grantLeafInputs — undecodable committedGrant", () => {
  */
 const HEADER_FORESTRIE_GRANT_V0 = -65538;
 
+/** The unprotected label of a transparent statement's receipts. */
+const HEADER_RECEIPTS = 394;
+
 const GRANT_COSE_DIR = new URL(
   "../fixtures/synthetic/grant-cose/",
   import.meta.url,
 ).pathname;
 
+/** The grant as its owner signed it, before registration: its unprotected
+ *  header holds only the -65538 fields. */
 function readGrantCoseFixture(): Uint8Array {
   return new Uint8Array(readFileSync(`${GRANT_COSE_DIR}grant.cose`));
+}
+
+/**
+ * `cose` as a transparent grant: `receipt` attached as the one receipt at
+ * 394 (log-authority-and-grants.md section 2.3), as a holder attaches the
+ * receipt the log returns. The unprotected header is not signed, so the
+ * signature still verifies.
+ */
+function withReceiptAt394(cose: Uint8Array, receipt: Uint8Array): Uint8Array {
+  const decoded = decodeCoseSign1(cose);
+  if (!decoded) throw new Error("test setup: grant.cose failed to decode");
+  const unprotected = new Map(decoded.unprotected as Map<number, unknown>);
+  unprotected.set(HEADER_RECEIPTS, [receipt]);
+  return encodeCoseSign1Raw(
+    decoded.protectedBstr,
+    unprotected,
+    decoded.payloadBstr,
+    decoded.signature,
+  );
 }
 
 type TestKeyJwk = JsonWebKey & { warning: string };
@@ -196,9 +220,9 @@ describe("grantLeafInputs — COSE branch (synthetic, honestly-signed fixture)",
     expect(ok).toBe(true);
   });
 
-  it("cross-check against the verifier: verifyGrantReceipt passes with committedGrant: grantCose, fails when the peak is tampered", async () => {
+  it("cross-check against the verifier: verifyGrantReceipt passes with committedGrant: grantCose carrying its receipt at 394, fails when the peak is tampered", async () => {
     const receipt = RECEIPT();
-    const committedGrant = readGrantCoseFixture();
+    const committedGrant = withReceiptAt394(readGrantCoseFixture(), receipt);
 
     const { entryDigest } = await grantLeafInputs(committedGrant);
     const { peak } = await recomputeReceiptPeak({
@@ -231,6 +255,31 @@ describe("grantLeafInputs — COSE branch (synthetic, honestly-signed fixture)",
     });
     expect(bad.ok).toBe(false);
     expect(bad.reason).toBe("peak_not_in_known_accumulator");
+  });
+
+  it("grant.cose as signed, with no receipt at 394, is refused by the verifier with receipt_count", async () => {
+    // A transparent grant carries exactly one receipt at 394, and a grant
+    // verifier refuses any other count, an absent 394 included
+    // (log-authority-and-grants.md section 2.3).
+    const receipt = RECEIPT();
+    const { entryDigest } = await grantLeafInputs(readGrantCoseFixture());
+    const { peak } = await recomputeReceiptPeak({
+      receiptCbor: receipt,
+      entryDigest,
+    });
+    const result = await verifyGrantReceipt({
+      receipt,
+      committedGrant: readGrantCoseFixture(),
+      trust: {
+        root: "known-accumulator",
+        accumulator: knownAccumulatorSnapshot(peak, receipt),
+      },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      stage: "binding",
+      reason: "receipt_count",
+    });
   });
 
   it("a copy with one byte of the embedded grant changed is refused by the COSE decoder (undecodable)", async () => {
