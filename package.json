@@ -89,10 +89,10 @@
   },
   "dependencies": {
     "@forestrie/chain-rpc": "0.3.0",
-    "@forestrie/encoding": "0.16.0",
-    "@forestrie/mcp-verify": "0.9.0",
-    "@forestrie/receipt-verify": "4.1.0",
-    "@forestrie/scrapi-client": "0.2.5",
+    "@forestrie/encoding": "0.17.0",
+    "@forestrie/mcp-verify": "0.10.0",
+    "@forestrie/receipt-verify": "5.0.0",
+    "@forestrie/scrapi-client": "0.2.6",
     "@modelcontextprotocol/sdk": "1.30.0",
     "@noble/hashes": "1.8.0",
     "zod": "^4.5.4"
