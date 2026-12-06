@@ -1941,7 +1941,7 @@ describe("verify_fetched_receipt", () => {
     expect(laneA.calls).toHaveLength(0);
   });
 
-  it("grant:true on the same receipt: ok:false at the parse stage, receipt_fetched_from_operator still appended", async () => {
+  it("grant:true on the same receipt: ok:false with receipt_count at the binding stage, receipt_fetched_from_operator still appended", async () => {
     const laneA = await createLaneAReplay();
     const result = await withClient(
       { fetchImpl: laneA.fetch, env: {} },
@@ -1963,14 +1963,19 @@ describe("verify_fetched_receipt", () => {
     expect(result.isError).toBe(false);
     const structured = result.structuredContent as VerifyStructured;
     expect(structured.ok).toBe(false);
-    expect(structured.stage).toBe("parse");
     // The self receipt's committed statement (statement.cose, a plain
-    // COSE-signed statement) is not a Forestrie-Grant (it carries no -65538
-    // fields), so verifyGrantReceipt fails at parse before any
-    // signature/inclusion check runs (checked directly against the
-    // verifier). Quoting the verifier's own reason verbatim.
-    expect(structured.reason).toBe(
-      "committedGrant is a Forestrie-Grant COSE Sign1 but failed to decode (grant_payload_mismatch): grant_payload_mismatch: -65538 is absent or not a byte string",
+    // COSE-signed statement with an empty unprotected header) is not a
+    // transparent grant. Its head is an array, so the verifier takes the
+    // COSE path, where it counts the receipts at 394 before it reads the
+    // -65538 fields, in the reference verifier's order. An absent 394 is a
+    // count of zero, refused as receipt_count (log-authority-and-grants.md
+    // section 2.3). The receipt is never read, so no signature or
+    // inclusion check runs. Quoting the verifier's own reason and detail
+    // verbatim.
+    expect(structured.stage).toBe("binding");
+    expect(structured.reason).toBe("receipt_count");
+    expect(structured.detail).toBe(
+      "receipt_count: label 394 must hold exactly one receipt as a byte string, found none",
     );
     expect(structured.diagnostics.map((d) => d.code)).toContain(
       "receipt_fetched_from_operator",
