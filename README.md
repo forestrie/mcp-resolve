@@ -57,16 +57,16 @@ package can fetch and verify against the live lane. The run below takes
 about four seconds and ends in `split-view ok` from a public RPC
 endpoint, with no key and no account.
 
-| Coordinate       | Value                                                                           | Where it comes from                                              |
-| ---------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| base URL         | `https://api-a.forest-2.forestrie.dev`                                          | lane A above (an example, not a default)                         |
-| bootstrap log    | `e22c8d55-3f88-b2b5-f225-5d2c2441bcdd`                                          | the forest root; also decoded from the genesis document          |
-| publications log | `da6f297c-4a0c-4c9a-b2ae-e701e558721d`                                          | the log the verifier registers releases on                       |
-| content hash     | `sha256(fixtures/self/statement.cose)`                                          | the tarball; `fixtures/self/manifest.json` lists the same digest |
-| entry id         | `fixtures/self/entry-id.txt`                                                    | the tarball; `query_registration` returns it too                 |
-| massif height    | never typed                                                                     | inside the `receiptUrl` that `query_registration` returns        |
-| log owner key    | `fixtures/self/log-key.xy.b64` (base64 text)                                    | the tarball                                                      |
-| chain            | id 84532 (Base Sepolia), univocity `0xe22c8d553f88b2b5f2255d2c2441bcdd0d50cd58` | bound in the genesis document; `fetch_genesis` decodes it        |
+| Coordinate       | Value                                                                           | Where it comes from                                                      |
+| ---------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| base URL         | `https://api-a.forest-2.forestrie.dev`                                          | lane A above (an example, not a default)                                 |
+| bootstrap log    | `e22c8d55-3f88-b2b5-f225-5d2c2441bcdd`                                          | the forest root; also decoded from the genesis document                  |
+| publications log | `da6f297c-4a0c-4c9a-b2ae-e701e558721d`                                          | the log the verifier registers releases on                               |
+| entry-digest     | `statementEntryDigest(fixtures/self/statement.cose)` (protocol ADR-0072 D2)     | computed from the tarball's statement; also the registration's status id |
+| entry id         | never typed                                                                     | inside the `receiptUrl` that `query_registration` returns                |
+| massif height    | never typed                                                                     | inside the `receiptUrl` that `query_registration` returns                |
+| log owner key    | `fixtures/self/log-key.xy.b64` (base64 text)                                    | the tarball                                                              |
+| chain            | id 84532 (Base Sepolia), univocity `0xe22c8d553f88b2b5f2255d2c2441bcdd0d50cd58` | bound in the genesis document; `fetch_genesis` decodes it                |
 
 To have the tarball at hand in an empty directory:
 
@@ -76,14 +76,26 @@ ls node_modules/@forestrie/mcp-verify/fixtures/self/
 shasum -a 256 node_modules/@forestrie/mcp-verify/fixtures/self/statement.cose
 ```
 
-The sequence, with the arguments as JSON and the one-line result each
-call returned when run on 2026-09-22 against the published 0.5.0 bundle
-(its entry id is `a0caa672b7030b000000000000000001`; yours is whatever
-`entry-id.txt` says):
+**Draft -01.** The arguments below are the -01 ones: `statement` (the
+Signed Statement as registered) replaces `payload`, no call takes an entry
+id for verification (the idtimestamp and MMR index come from the receipt),
+and the registration status id is the statement's entry-digest, not a hash
+of its raw bytes. The one-line results below are illustrative of draft -00
+outputs: they were recorded on 2026-09-22 against the published 0.5.0
+bundle, whose `query_registration` took `contentHash` and
+`verify_fetched_receipt` took `payload` and `entryId`. The sample entry
+id and the `fixtures/self` statement are -00 artefacts and will not
+reproduce under -01. They are re-recorded after the first -01 lane run,
+as part of the release.
+
+The sequence, with the -01 arguments as JSON and the one-line result each
+call returned (as -00 calls) when run on 2026-09-22 against the published
+0.5.0 bundle (its entry id is `a0caa672b7030b000000000000000001`, read from the
+`receiptUrl`):
 
 1. `fetch_scitt_configuration {"baseUrl": "https://api-a.forest-2.forestrie.dev"}`
    → `fetched SCITT configuration (serviceId canopy-dev-1) from …/.well-known/scitt-configuration`
-2. `query_registration {"baseUrl": …, "bootstrapLogId": "e22c8d55-3f88-b2b5-f225-5d2c2441bcdd", "logId": "da6f297c-4a0c-4c9a-b2ae-e701e558721d", "contentHash": "<sha256 of statement.cose>"}`
+2. `query_registration {"baseUrl": …, "bootstrapLogId": "e22c8d55-3f88-b2b5-f225-5d2c2441bcdd", "logId": "da6f297c-4a0c-4c9a-b2ae-e701e558721d", "entryDigest": "<statementEntryDigest of statement.cose, 64 hex>"}`
    → `registration complete; receipt at https://api-a.forest-2.forestrie.dev/logs/e22c8d55-…/da6f297c-…/14/entries/a0caa672b7030b000000000000000001/receipt`
    — `status: "receipt-available"`, the `receiptUrl` (with the massif
    height, 14, inside it) and `entryId`.
@@ -95,7 +107,7 @@ call returned when run on 2026-09-22 against the published 0.5.0 bundle
    → `fetched genesis (160 B) from …/api/forest/e22c8d55-…/genesis: univocity 0xe22c8d553f88b2b5f2255d2c2441bcdd0d50cd58 on chain 84532`
    — byte-identical to the tarball's `genesis.cbor`. Keep it: the calls
    below pass it back as bytes, never fetched in the same call.
-5. `verify_fetched_receipt {"receiptUrl": …, "entryId": "<entry-id.txt>", "payload": {"path": "…/fixtures/self/statement.cose"}, "trust": {"root": "known-log-key", "keyXy": {"b64": "<contents of log-key.xy.b64>"}}}`
+5. `verify_fetched_receipt {"receiptUrl": …, "statement": {"path": "…/fixtures/self/statement.cose"}, "trust": {"root": "known-log-key", "keyXy": {"b64": "<contents of log-key.xy.b64>"}}}`
    → `verify: PASS · root=known-log-key · sealing ok, split-view not answered at this root, append-authority not answered at this root, attribution ok`
 6. The same call with `"trust": {"root": "genesis", "genesis": {"path": "…/fixtures/self/genesis.cbor"}}`
    → `verify: FAILED at signature (delegation_invalid) · root=genesis · …`
@@ -104,13 +116,13 @@ call returned when run on 2026-09-22 against the published 0.5.0 bundle
    log is a grandchild. The result carries
    `genesis_root_reaches_direct_delegates_only` saying exactly that.
    Verify this receipt under a key or an accumulator, as in 5 and 7.
-7. `verify_fetched_receipt {"receiptUrl": …, "entryId": …, "payload": …, "trust": {"root": "known-accumulator", "chain": {"genesis": {"path": "…/fixtures/self/genesis.cbor"}, "rpcUrl": "https://sepolia.base.org", "logId": "da6f297c-4a0c-4c9a-b2ae-e701e558721d"}}}`
+7. `verify_fetched_receipt {"receiptUrl": …, "statement": …, "trust": {"root": "known-accumulator", "chain": {"genesis": {"path": "…/fixtures/self/genesis.cbor"}, "rpcUrl": "https://sepolia.base.org", "logId": "da6f297c-4a0c-4c9a-b2ae-e701e558721d"}}}`
    → `verify: PASS · root=known-accumulator · sealing ok, split-view ok, append-authority not answered at this root, attribution ok`
    — `anchor.blockNumber`, `anchor.matchedPeak` and
    `provenance.root.from.rpcUrl` say which chain state answered. If the
    log has grown past the receipt's peak since, the same call looks back
    through published checkpoints and adds `root_read_from_chain_history`.
-8. Optional: `fetch_accumulator {"chain": {…as in 7…}, "forReceipt": {"receipt": …, "payload": …, "entryId": …}}`
+8. Optional: `fetch_accumulator {"chain": {…as in 7…}, "forReceipt": {"receipt": …, "statement": …}}`
    returns the snapshot as bytes to keep; later, `@forestrie/mcp-verify`'s
    `verify_receipt` under `{"root": "known-accumulator", "accumulator":
 <those bytes>}` answers split-view again, offline.

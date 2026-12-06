@@ -1,5 +1,6 @@
 /**
- * `grantLeafInputs`, cross-checked against the verifier's own `verifyGrantReceipt` over the SAME
+ * `grantLeafInputs` (a committed grant's entry-digest, protocol ADR-0072
+ * D3), cross-checked against the verifier's own `verifyGrantReceipt` over the SAME
  * bundled golden fixtures `test/core/compose.test.ts` and
  * `@forestrie/mcp-verify`'s `src/node/demo.ts` use. `src/node/fixtures.ts`
  * is not part of the verifier's published exports (only `"."` and
@@ -21,6 +22,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   decodeCoseSign1,
+  encodeCborDeterministic,
   encodeCoseSign1Raw,
   verifyCoseSign1,
 } from "@forestrie/encoding";
@@ -31,29 +33,21 @@ import {
 } from "@forestrie/mcp-verify";
 import { GrantLeafInputError, grantLeafInputs } from "../../src/core/index.js";
 import {
-  GOLDEN_MANIFEST,
   RECEIPT,
-  fromHex,
   goldenCommittedGrant,
-  goldenEntryId,
   knownAccumulatorSnapshot,
 } from "./grant-fixture.js";
 import { generate } from "../fixtures/synthetic/grant-cose/generate.mjs";
 
 describe("grantLeafInputs — cross-check against the verifier", () => {
-  it("derives leaf inputs that make the verifier's own verifyGrantReceipt pass at a known-accumulator built from the recomputed peak, and fail when the peak is tampered", async () => {
+  it("derives an entry-digest that makes the verifier's own verifyGrantReceipt pass at a known-accumulator built from the recomputed peak, and fail when the peak is tampered", async () => {
     const receipt = RECEIPT();
     const committedGrant = goldenCommittedGrant();
-    const entryId = goldenEntryId();
 
-    const { idtimestampBe8, inner } = await grantLeafInputs(
-      committedGrant,
-      entryId,
-    );
+    const { entryDigest } = await grantLeafInputs(committedGrant);
     const { peak } = await recomputeReceiptPeak({
       receiptCbor: receipt,
-      idtimestampBe8,
-      inner,
+      entryDigest,
     });
 
     const trust: TrustRoot = {
@@ -63,7 +57,6 @@ describe("grantLeafInputs — cross-check against the verifier", () => {
     const ok = await verifyGrantReceipt({
       receipt,
       committedGrant,
-      entryId,
       trust,
     });
     expect(ok.ok).toBe(true);
@@ -78,32 +71,125 @@ describe("grantLeafInputs — cross-check against the verifier", () => {
     const bad = await verifyGrantReceipt({
       receipt,
       committedGrant,
-      entryId,
       trust: tamperedTrust,
     });
     expect(bad.ok).toBe(false);
     expect(bad.reason).toBe("peak_not_in_known_accumulator");
   });
+
+  it("the raw payload and the COSE-wrapped grant give the same entry-digest", async () => {
+    const fromRaw = await grantLeafInputs(goldenCommittedGrant());
+    const fromCose = await grantLeafInputs(readGrantCoseFixture());
+    expect(fromCose.entryDigest).toEqual(fromRaw.entryDigest);
+  });
 });
 
-describe("grantLeafInputs — which form the golden fixture grant is", () => {
-  it("is a raw grant payload (not COSE): without entryId it throws missing_entry_id", async () => {
-    const committedGrant = goldenCommittedGrant();
-    await expect(grantLeafInputs(committedGrant)).rejects.toMatchObject({
-      kind: "missing_entry_id",
+describe("grantLeafInputs and verifyGrantReceipt take the same path", () => {
+  // Each row runs the same bytes through both packages. A grant both accept
+  // gets the canonical grant's entry-digest from grantLeafInputs and passes
+  // verifyGrantReceipt at the accumulator built from it. A grant both refuse
+  // is refused on the COSE path by each, for the same reason.
+  type Row = {
+    name: string;
+    committedGrant: (canonical: Uint8Array) => Uint8Array;
+    verdict: "accepted" | { refused: string };
+  };
+  const rows: Row[] = [
+    {
+      // The unprotected header is not committed (ADR-0072 D4, ADR-0077), so
+      // a holder attaching the receipt with a generic COSE library may write
+      // it in any order.
+      name: "a transparent grant whose unprotected keys are out of canonical order (-65538 before 394)",
+      committedGrant: unprotectedKeysReversed,
+      verdict: "accepted",
+    },
+    {
+      // An array head, so a COSE grant to both, refused by the strict
+      // envelope (ADR-0072 D2): only the COSE path can give that reason.
+      name: "a transparent grant whose array head is not in shortest form (98 04)",
+      committedGrant: (canonical) =>
+        new Uint8Array([0x98, 0x04, ...canonical.subarray(1)]),
+      verdict: { refused: "envelope_not_shortest_form" },
+    },
+  ];
+
+  it.each(rows.map((r) => [r.name, r] as const))("%s", async (_name, row) => {
+    const receipt = RECEIPT();
+    const canonical = withReceiptAt394(readGrantCoseFixture(), receipt);
+    const committedGrant = row.committedGrant(canonical);
+    const { entryDigest: canonicalDigest } = await grantLeafInputs(canonical);
+
+    if (row.verdict === "accepted") {
+      const { entryDigest } = await grantLeafInputs(committedGrant);
+      expect(entryDigest).toEqual(canonicalDigest);
+      const { peak } = await recomputeReceiptPeak({
+        receiptCbor: receipt,
+        entryDigest,
+      });
+      const result = await verifyGrantReceipt({
+        receipt,
+        committedGrant,
+        trust: {
+          root: "known-accumulator",
+          accumulator: knownAccumulatorSnapshot(peak, receipt),
+        },
+      });
+      expect(result.ok).toBe(true);
+      return;
+    }
+
+    // Built from the canonical grant's peak, so the bytes alone are refused.
+    const { peak } = await recomputeReceiptPeak({
+      receiptCbor: receipt,
+      entryDigest: canonicalDigest,
     });
+    const result = await verifyGrantReceipt({
+      receipt,
+      committedGrant,
+      trust: {
+        root: "known-accumulator",
+        accumulator: knownAccumulatorSnapshot(peak, receipt),
+      },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      stage: "binding",
+      reason: row.verdict.refused,
+    });
+    const caught = await grantLeafInputs(committedGrant).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(caught).toBeInstanceOf(GrantLeafInputError);
+    const err = caught as GrantLeafInputError;
+    expect(err.message).toMatch(
+      /^committedGrant is a Forestrie-Grant COSE Sign1 but failed to decode: /,
+    );
+    expect(err.detail).toBe(result.detail);
   });
+});
 
-  it("with entryId, derives the same leaf inputs the cross-check above uses", async () => {
-    const committedGrant = goldenCommittedGrant();
-    const entryId = goldenEntryId();
-    const { idtimestampBe8 } = await grantLeafInputs(committedGrant, entryId);
-    expect(idtimestampBe8).toEqual(fromHex(GOLDEN_MANIFEST.idtimestampBe8Hex));
-  });
+describe("grantLeafInputs — raw grant payloads the protocol refuses", () => {
+  // ADR-0076 and the fixed widths (log-authority-and-grants.md section 2.1):
+  // a verifier refuses these with grant_payload_mismatch, so a raw grant
+  // must not be given the entry-digest of its zero-padded twin.
+  const { rows } = JSON.parse(
+    readFileSync(
+      `${new URL("../fixtures/protocol/", import.meta.url).pathname}grant-payload-rejects.json`,
+      "utf8",
+    ),
+  ) as { rows: { name: string; grant_payload_hex: string }[] };
 
-  // The COSE-Sign1 branch is exercised separately below, against
-  // `test/fixtures/synthetic/grant-cose/grant.cose` — the same grant as
-  // above, wrapped as a Forestrie-Grant COSE Sign1.
+  it.each(rows.map((r) => [r.name, r] as const))(
+    "%s is refused",
+    async (_name, row) => {
+      await expect(
+        grantLeafInputs(
+          new Uint8Array(Buffer.from(row.grant_payload_hex, "hex")),
+        ),
+      ).rejects.toBeInstanceOf(GrantLeafInputError);
+    },
+  );
 });
 
 describe("grantLeafInputs — undecodable committedGrant", () => {
@@ -122,23 +208,74 @@ describe("grantLeafInputs — undecodable committedGrant", () => {
 });
 
 /**
- * Forestrie-Grant COSE Sign1 unprotected header labels
- * (`@forestrie/receipt-verify` 1.0.0 `dist/forest-genesis-labels.js`,
- * confirmed NOT re-exported from that package's `"."` index — only the
- * `.d.ts` source file declares them). Defined locally, matching
- * `test/fixtures/synthetic/grant-cose/generate.mjs`'s own copy with the
- * same citation.
+ * Forestrie-Grant COSE Sign1 unprotected header label for the grant's
+ * payload-form fields, defined locally as in
+ * `test/fixtures/synthetic/grant-cose/generate.mjs`. The idtimestamp label
+ * -65537 is retired (ADR-0072 D5).
  */
-const HEADER_IDTIMESTAMP = -65537;
 const HEADER_FORESTRIE_GRANT_V0 = -65538;
+
+/** The unprotected label of a transparent statement's receipts. */
+const HEADER_RECEIPTS = 394;
 
 const GRANT_COSE_DIR = new URL(
   "../fixtures/synthetic/grant-cose/",
   import.meta.url,
 ).pathname;
 
+/** The grant as its owner signed it, before registration: its unprotected
+ *  header holds only the -65538 fields. */
 function readGrantCoseFixture(): Uint8Array {
   return new Uint8Array(readFileSync(`${GRANT_COSE_DIR}grant.cose`));
+}
+
+/**
+ * `cose` as a transparent grant: `receipt` attached as the one receipt at
+ * 394 (log-authority-and-grants.md section 2.3), as a holder attaches the
+ * receipt the log returns. The unprotected header is not signed, so the
+ * signature still verifies.
+ */
+function withReceiptAt394(cose: Uint8Array, receipt: Uint8Array): Uint8Array {
+  const decoded = decodeCoseSign1(cose);
+  if (!decoded) throw new Error("test setup: grant.cose failed to decode");
+  const unprotected = new Map(decoded.unprotected as Map<number, unknown>);
+  unprotected.set(HEADER_RECEIPTS, [receipt]);
+  return encodeCoseSign1Raw(
+    decoded.protectedBstr,
+    unprotected,
+    decoded.payloadBstr,
+    decoded.signature,
+  );
+}
+
+/**
+ * `transparent` with its two unprotected labels written -65538 first, out
+ * of core deterministic order, where 394's shorter head sorts first.
+ */
+function unprotectedKeysReversed(transparent: Uint8Array): Uint8Array {
+  const decoded = decodeCoseSign1(transparent);
+  if (!decoded)
+    throw new Error("test setup: transparent grant failed to decode");
+  const unprotected = decoded.unprotected as Map<number, unknown>;
+  const cbor = encodeCborDeterministic;
+  const reversed = new Uint8Array([
+    0x84,
+    ...cbor(decoded.protectedBstr),
+    0xa2,
+    ...cbor(HEADER_FORESTRIE_GRANT_V0),
+    ...cbor(unprotected.get(HEADER_FORESTRIE_GRANT_V0)),
+    ...cbor(HEADER_RECEIPTS),
+    ...cbor(unprotected.get(HEADER_RECEIPTS)),
+    ...cbor(decoded.payloadBstr),
+    ...cbor(decoded.signature),
+  ]);
+  if (
+    reversed.length !== transparent.length ||
+    reversed.every((b, i) => b === transparent[i])
+  ) {
+    throw new Error("test setup: the unprotected keys were not reordered");
+  }
+  return reversed;
 }
 
 type TestKeyJwk = JsonWebKey & { warning: string };
@@ -170,39 +307,14 @@ describe("grantLeafInputs — COSE branch (synthetic, honestly-signed fixture)",
     expect(ok).toBe(true);
   });
 
-  it("without entryId, derives idtimestampBe8 from the embedded header and the same inner as the raw grant", async () => {
-    const cose = readGrantCoseFixture();
-    const fromCose = await grantLeafInputs(cose);
-    expect(fromCose.idtimestampBe8).toEqual(
-      fromHex(GOLDEN_MANIFEST.idtimestampBe8Hex),
-    );
-
-    const fromRaw = await grantLeafInputs(
-      goldenCommittedGrant(),
-      goldenEntryId(),
-    );
-    expect(fromCose.inner).toEqual(fromRaw.inner);
-  });
-
-  it("with an entryId whose idtimestamp differs, the entryId wins (mirrors the verifier)", async () => {
-    const cose = readGrantCoseFixture();
-    const differentEntryId = "03030303030303030000000000000001";
-    const { idtimestampBe8 } = await grantLeafInputs(cose, differentEntryId);
-    expect(idtimestampBe8).toEqual(fromHex("0303030303030303"));
-    expect(idtimestampBe8).not.toEqual(
-      fromHex(GOLDEN_MANIFEST.idtimestampBe8Hex),
-    );
-  });
-
-  it("cross-check against the verifier: verifyGrantReceipt passes with committedGrant: grantCose and no entryId, fails when the peak is tampered", async () => {
+  it("cross-check against the verifier: verifyGrantReceipt passes with committedGrant: grantCose carrying its receipt at 394, fails when the peak is tampered", async () => {
     const receipt = RECEIPT();
-    const committedGrant = readGrantCoseFixture();
+    const committedGrant = withReceiptAt394(readGrantCoseFixture(), receipt);
 
-    const { idtimestampBe8, inner } = await grantLeafInputs(committedGrant);
+    const { entryDigest } = await grantLeafInputs(committedGrant);
     const { peak } = await recomputeReceiptPeak({
       receiptCbor: receipt,
-      idtimestampBe8,
-      inner,
+      entryDigest,
     });
 
     const trust: TrustRoot = {
@@ -232,7 +344,32 @@ describe("grantLeafInputs — COSE branch (synthetic, honestly-signed fixture)",
     expect(bad.reason).toBe("peak_not_in_known_accumulator");
   });
 
-  it("a copy with one byte of the embedded grant changed is refused by both the COSE decoder and the raw fallback (undecodable)", async () => {
+  it("grant.cose as signed, with no receipt at 394, is refused by the verifier with receipt_count", async () => {
+    // A transparent grant carries exactly one receipt at 394, and a grant
+    // verifier refuses any other count, an absent 394 included
+    // (log-authority-and-grants.md section 2.3).
+    const receipt = RECEIPT();
+    const { entryDigest } = await grantLeafInputs(readGrantCoseFixture());
+    const { peak } = await recomputeReceiptPeak({
+      receiptCbor: receipt,
+      entryDigest,
+    });
+    const result = await verifyGrantReceipt({
+      receipt,
+      committedGrant: readGrantCoseFixture(),
+      trust: {
+        root: "known-accumulator",
+        accumulator: knownAccumulatorSnapshot(peak, receipt),
+      },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      stage: "binding",
+      reason: "receipt_count",
+    });
+  });
+
+  it("a copy with one byte of the embedded grant changed is refused by the COSE decoder (undecodable)", async () => {
     const coseBytes = readGrantCoseFixture();
     const decoded = decodeCoseSign1(coseBytes);
     if (!decoded) throw new Error("test setup: grant.cose failed to decode");
@@ -247,10 +384,10 @@ describe("grantLeafInputs — COSE branch (synthetic, honestly-signed fixture)",
 
     const tamperedUnprotected = new Map(unprotected);
     tamperedUnprotected.set(HEADER_FORESTRIE_GRANT_V0, tamperedEmbedded);
-    // The digest in the payload no longer matches the (tampered) embedded
-    // grant, so decodeForestrieGrantCose rejects it; the tampered bytes
-    // are not a valid raw grant payload either, so the fallback also
-    // rejects it — both fail, mirroring GrantLeafInputError's contract.
+    // The inner hash in the payload no longer matches the (tampered)
+    // embedded fields, so decodeForestrieGrantCose rejects it. An input
+    // that is not a CBOR map is not retried as a raw payload, so the
+    // failure is the COSE codec's own, as GrantLeafInputError's contract says.
     const tampered = encodeCoseSign1Raw(
       decoded.protectedBstr,
       tamperedUnprotected,
@@ -300,7 +437,7 @@ describe("grantLeafInputs — COSE branch (synthetic, honestly-signed fixture)",
         number,
         unknown
       >;
-      for (const label of [HEADER_FORESTRIE_GRANT_V0, HEADER_IDTIMESTAMP]) {
+      for (const label of [HEADER_FORESTRIE_GRANT_V0]) {
         const committedValue = committedUnprotected.get(label);
         const regeneratedValue = regeneratedUnprotected.get(label);
         expect(committedValue).toBeInstanceOf(Uint8Array);

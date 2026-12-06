@@ -52,19 +52,21 @@ export function scittConfigurationUrl(baseUrl: string): string {
   return `${trimBaseUrl(baseUrl)}/.well-known/scitt-configuration`;
 }
 
-/** `GET {baseUrl}/logs/{bootstrap}/{logId}/entries/{contentHash}`. */
+/** `GET {baseUrl}/logs/{bootstrap}/{logId}/entries/{entryDigest}`: the
+ *  status id is the entry-digest (protocol ADR-0072 D2), the value canopy
+ *  enqueues and names in `Location`. */
 export function registrationStatusUrl(
   baseUrl: string,
   bootstrapLogId: string,
   logId: string,
-  contentHashHex: string,
+  entryDigestHex: string,
 ): string {
   return joinSegments(trimBaseUrl(baseUrl), [
     "logs",
     toScrapiLogId(bootstrapLogId),
     toScrapiLogId(logId),
     "entries",
-    contentHashHex,
+    entryDigestHex,
   ]);
 }
 
@@ -104,9 +106,11 @@ export const LOG_STATE_SELECTOR = "0xeecac1b7";
 
 /**
  * A UUID (with dashes), 32-hex, or 64-hex log id -> the 32-byte contract
- * key (UUID in the low bytes, zero-padded on the left). Byte-identical to
+ * key (UUID in the low bytes, zero-padded on the left). A log id is a UUID
+ * padded left (ADR-0076), so a 32-byte input whose high 16 bytes are not
+ * zero is refused, never read as its low half. Same form as
  * `@forestrie/receipt-verify`'s local (unexported) `toContractLogId` in
- * `known-accumulator.js`, and to `forestrie-cli`'s copy — duplicated here
+ * `known-accumulator.js`, and `forestrie-cli`'s copy — duplicated here
  * rather than imported because neither package exports it.
  */
 export function toContractLogId(logId: string): string {
@@ -114,6 +118,11 @@ export function toContractLogId(logId: string): string {
   if (!/^[0-9a-f]{32}$/.test(hex) && !/^[0-9a-f]{64}$/.test(hex)) {
     throw new EndpointError(
       `log id must be a UUID or 16/32-byte hex id, got '${logId}'`,
+    );
+  }
+  if (hex.length === 64 && !/^0{32}/.test(hex)) {
+    throw new EndpointError(
+      `log id '${logId}' has a non-zero high half: a log id is a UUID padded left with 16 zero bytes`,
     );
   }
   return `0x${hex.padStart(64, "0")}`;

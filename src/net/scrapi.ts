@@ -57,7 +57,7 @@ export async function fetchScittConfiguration(
   );
 }
 
-/** `GET {baseUrl}/logs/{bootstrap}/{logId}/entries/{contentHash}`, through
+/** `GET {baseUrl}/logs/{bootstrap}/{logId}/entries/{entryDigest}`, through
  *  `@forestrie/scrapi-client`'s `queryRegistrationRaw`: one request,
  *  `redirect: "manual"`, `Accept: application/cbor`. */
 export async function queryRegistration(
@@ -65,7 +65,7 @@ export async function queryRegistration(
     baseUrl: string;
     bootstrapLogId: string;
     logId: string;
-    contentHash: string;
+    entryDigest: string;
   },
   opts?: FetchOptions,
 ): Promise<RawResponse> {
@@ -76,7 +76,7 @@ export async function queryRegistration(
       input.baseUrl,
       input.bootstrapLogId,
       input.logId,
-      input.contentHash,
+      input.entryDigest,
     ),
     fetchImpl: withNetErrors(fetchImpl, timeoutMs),
   });

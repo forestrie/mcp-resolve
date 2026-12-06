@@ -21,8 +21,10 @@ import {
   type TrustRoot,
 } from "@forestrie/mcp-verify";
 import {
+  ReceiptRefusal,
   decodeTrustRootDetailsFromGenesis,
   extractKs256DelegationDigest,
+  statementEntryDigest,
 } from "@forestrie/receipt-verify";
 import {
   EndpointError,
@@ -116,7 +118,7 @@ const LogIdSchema = z
   .string()
   .min(1)
   .describe(
-    "UUID (with dashes), or a 16/32-byte hex log id; sent to the operator in UUID form",
+    "UUID (with dashes), or a hex log id: 16 bytes, or 32 bytes with 16 leading zero bytes (a UUID padded left, ADR-0076; a non-zero high half is refused); sent to the operator in UUID form",
   );
 
 const EntryIdSchema = z
@@ -157,7 +159,7 @@ const HistoryInputSchema = z
 
 /** `fetch_accumulator.forReceipt` (1.5.10, added 2026-09-14): the leaf
  *  inputs the verifier needs to recompute a receipt's peak — the same
- *  meaning as `verify_fetched_receipt`'s `payload`/`entryId`/`grant`, just
+ *  meaning as `verify_fetched_receipt`'s `statement`/`grant`, just
  *  nested under one object since `fetch_accumulator` has no other use for
  *  them. `grant: true` derives the leaf inputs via `../core/grant-leaf.js`'s
  *  `grantLeafInputs` — see `handleFetchAccumulator` for the
@@ -165,17 +167,14 @@ const HistoryInputSchema = z
 const ForReceiptInputSchema = z
   .object({
     receipt: bytesInput("the receipt bytes"),
-    payload: bytesInput(
-      "the exact registered payload (payload verification), or the committed grant bytes when grant:true",
+    statement: bytesInput(
+      "the Signed Statement exactly as registered, or the committed grant bytes when grant:true",
     ).optional(),
-    entryId: EntryIdSchema.optional().describe(
-      "required for payload verification; optional for a COSE grant, required for a raw grant payload",
-    ),
     grant: z
       .boolean()
       .optional()
       .describe(
-        "true if payload is the committed grant bytes rather than the registered payload",
+        "true if statement is the committed grant bytes rather than a registered statement",
       ),
   })
   .describe(FOR_RECEIPT_INPUT_DESCRIPTION);
@@ -266,7 +265,8 @@ const VerifyChainInputSchema = chainInputSchema(LogIdSchema.optional());
  *  than nested under a key — either `receiptUrl` alone, or all four of
  *  `bootstrapLogId`/`logId`/`massifHeight`/`entryId` plus `baseUrl`
  *  (falling back to `FORESTRIE_BASE_URL`). On `verify_fetched_receipt`,
- *  `entryId` does double duty: it also names the entry being verified. */
+ *  `entryId` only locates the receipt: what is verified is named by
+ *  `statement`, and the verifier reads the idtimestamp from the receipt. */
 const receiptLocatorFieldsShape = {
   receiptUrl: z
     .string()
@@ -439,10 +439,12 @@ export const queryRegistrationInputShape = {
   baseUrl: BaseUrlSchema.optional(),
   bootstrapLogId: LogIdSchema,
   logId: LogIdSchema,
-  contentHash: z
+  entryDigest: z
     .string()
-    .min(1)
-    .describe("hex sha256 of the signed statement bytes"),
+    .regex(/^[0-9a-fA-F]{64}$/)
+    .describe(
+      "the statement's entry-digest, 64 hex: the data-hash of its COSE envelope (protocol ADR-0072 D2), the registration's status id; `statementEntryDigest` in @forestrie/receipt-verify computes it",
+    ),
 };
 export const queryRegistrationOutputShape = {
   status: z.enum(["pending", "receipt-available"]).optional(),
@@ -595,17 +597,14 @@ export const fetchKs256AttestationOutputShape = {
 export const verifyFetchedReceiptInputShape = {
   ...receiptLocatorFieldsShape,
   trust: TrustInputSchema,
-  payload: bytesInput(
-    "the exact registered payload (payload verification), or the committed grant bytes when grant:true",
+  statement: bytesInput(
+    "the Signed Statement exactly as registered (statement verification), or the committed grant bytes when grant:true",
   ).optional(),
-  entryId: EntryIdSchema.optional().describe(
-    "required for payload verification; optional for a COSE grant, required for a raw grant payload",
-  ),
   grant: z
     .boolean()
     .optional()
     .describe(
-      "true to verify a grant receipt (verifyGrantReceipt) instead of a payload receipt",
+      "true to verify a grant receipt (verifyGrantReceipt) instead of a statement receipt",
     ),
 };
 export const verifyFetchedReceiptOutputShape = {
@@ -956,8 +955,7 @@ type VerifyChainInput =
  *  needs to recompute a receipt's peak. */
 type ForReceiptInput = {
   receipt: BytesInput;
-  payload?: BytesInput | undefined;
-  entryId?: string | undefined;
+  statement?: BytesInput | undefined;
   grant?: boolean | undefined;
 };
 
@@ -1146,7 +1144,7 @@ async function handleQueryRegistration(
     baseUrl?: string | undefined;
     bootstrapLogId: string;
     logId: string;
-    contentHash: string;
+    entryDigest: string;
   },
   deps: ResolvedDeps,
 ): Promise<ToolResult> {
@@ -1160,7 +1158,7 @@ async function handleQueryRegistration(
       baseUrl,
       bootstrapLogId: args.bootstrapLogId,
       logId: args.logId,
-      contentHash: args.contentHash,
+      entryDigest: args.entryDigest,
     },
     { fetchImpl: deps.fetchImpl },
   );
@@ -1349,88 +1347,69 @@ async function handleFetchAccumulator(
   const { rpcUrl, univocity, logId, expectedChainId, binding } =
     resolved.value;
 
-  // forReceipt's leaf inputs are validated before any JSON-RPC call: a
-  // payload receipt needs
-  // both payload and entryId to recompute its peak; a grant receipt's
-  // leaf inputs are derived by `grantLeafInputs`
-  // (`../core/grant-leaf.js`), whose `GrantLeafInputError` is mapped to a
-  // problem here — both BEFORE the accumulator read, so either failure is
-  // zero-request, same as the payload case.
+  // forReceipt's inputs are validated before any JSON-RPC call: a statement
+  // receipt needs the statement as registered; a grant receipt's
+  // entry-digest is derived by `grantLeafInputs` (`../core/grant-leaf.js`),
+  // whose `GrantLeafInputError` is mapped to a problem here. A statement
+  // that `statementEntryDigest` refuses (a `ReceiptRefusal`) is mapped the
+  // same way. All BEFORE the accumulator read, so every such failure is
+  // zero-request.
   let leafInput:
     | {
         kind: "payload";
         receiptBytes: Uint8Array;
-        payloadBytes: Uint8Array;
-        entryId: string;
+        statementBytes: Uint8Array;
       }
     | {
         kind: "grant";
         receiptBytes: Uint8Array;
-        idtimestampBe8: Uint8Array;
-        inner: Uint8Array;
+        entryDigest: Uint8Array;
       }
     | undefined;
   if (args.forReceipt !== undefined) {
+    if (args.forReceipt.statement === undefined) {
+      return problemResult("fetch_accumulator", {
+        code: "missing_input",
+        message:
+          "forReceipt needs statement (the Signed Statement as registered, or with grant true the committed grant bytes) to recompute the receipt's peak",
+      });
+    }
+    const receiptBytes = resolveBytes(
+      args.forReceipt.receipt,
+      "forReceipt.receipt",
+    );
+    const statementBytes = resolveBytes(
+      args.forReceipt.statement,
+      "forReceipt.statement",
+    );
     if (args.forReceipt.grant === true) {
-      if (args.forReceipt.payload === undefined) {
-        return problemResult("fetch_accumulator", {
-          code: "missing_input",
-          message:
-            "forReceipt needs payload and entryId (or grant true with the committed grant bytes) to recompute the receipt's peak",
-        });
-      }
-      const receiptBytes = resolveBytes(
-        args.forReceipt.receipt,
-        "forReceipt.receipt",
-      );
-      const committedGrantBytes = resolveBytes(
-        args.forReceipt.payload,
-        "forReceipt.payload",
-      );
       try {
-        const { idtimestampBe8, inner } = await grantLeafInputs(
-          committedGrantBytes,
-          args.forReceipt.entryId,
-        );
-        leafInput = { kind: "grant", receiptBytes, idtimestampBe8, inner };
+        const { entryDigest } = await grantLeafInputs(statementBytes);
+        leafInput = { kind: "grant", receiptBytes, entryDigest };
       } catch (err) {
         if (err instanceof GrantLeafInputError) {
-          if (err.kind === "missing_entry_id") {
-            return problemResult("fetch_accumulator", {
-              code: "missing_input",
-              message:
-                "forReceipt.payload is a raw grant payload, which carries no idtimestamp; supply entryId (a Forestrie-Grant COSE Sign1 carries its own)",
-            });
-          }
           return problemResult("fetch_accumulator", {
             code: "invalid_input",
-            message: `forReceipt.payload with grant true is neither a Forestrie-Grant COSE Sign1 nor a raw grant payload: ${err.detail}`,
+            message: `forReceipt.statement with grant true: ${err.message}`,
           });
         }
         throw err;
       }
-    } else if (
-      args.forReceipt.payload === undefined ||
-      args.forReceipt.entryId === undefined
-    ) {
-      return problemResult("fetch_accumulator", {
-        code: "missing_input",
-        message:
-          "forReceipt needs payload and entryId (or grant true with the committed grant bytes) to recompute the receipt's peak",
-      });
     } else {
-      leafInput = {
-        kind: "payload",
-        receiptBytes: resolveBytes(
-          args.forReceipt.receipt,
-          "forReceipt.receipt",
-        ),
-        payloadBytes: resolveBytes(
-          args.forReceipt.payload,
-          "forReceipt.payload",
-        ),
-        entryId: args.forReceipt.entryId,
-      };
+      // Checked here only so a refused statement is invalid_input with no
+      // request; `recomputePeakForReceipt` derives the digest again.
+      try {
+        await statementEntryDigest(statementBytes);
+      } catch (err) {
+        if (err instanceof ReceiptRefusal) {
+          return problemResult("fetch_accumulator", {
+            code: "invalid_input",
+            message: `forReceipt.statement: ${err.message}`,
+          });
+        }
+        throw err;
+      }
+      leafInput = { kind: "payload", receiptBytes, statementBytes };
     }
   }
 
@@ -1470,14 +1449,12 @@ async function handleFetchAccumulator(
         ? {
             kind: "payload",
             receipt: leafInput.receiptBytes,
-            payload: leafInput.payloadBytes,
-            entryId: leafInput.entryId,
+            statement: leafInput.statementBytes,
           }
         : {
             kind: "grant",
             receipt: leafInput.receiptBytes,
-            idtimestampBe8: leafInput.idtimestampBe8,
-            inner: leafInput.inner,
+            entryDigest: leafInput.entryDigest,
           },
     );
   } catch (err) {
@@ -1714,7 +1691,7 @@ type TrustWire =
 
 type VerifyFetchedWireArgs = FlatReceiptFields & {
   trust: TrustWire;
-  payload?: BytesInput | undefined;
+  statement?: BytesInput | undefined;
   grant?: boolean | undefined;
 };
 
@@ -1799,7 +1776,7 @@ function resolveSuppliedRoot(input: TrustRootWireInput): TrustRoot {
 
 type VerifyFetchedArgs = FlatReceiptFields & {
   trust: TrustInput;
-  payload?: BytesInput | undefined;
+  statement?: BytesInput | undefined;
   grant?: boolean | undefined;
 };
 
@@ -1956,40 +1933,36 @@ async function handleVerifyFetchedReceipt(
   ) => Promise<FetchedVerifyResult>;
 
   if (kind === "payload") {
-    if (args.payload === undefined || args.entryId === undefined) {
+    if (args.statement === undefined) {
       return problemResult("verify_fetched_receipt", {
         code: "missing_input",
         message:
-          "payload and entryId are required to verify a payload receipt (set grant:true to verify a grant receipt instead)",
+          "statement (the Signed Statement as registered) is required to verify a statement receipt (set grant:true to verify a grant receipt instead)",
       });
     }
-    const payloadBytes = resolveBytes(args.payload, "payload");
-    const entryId = args.entryId;
+    const statementBytes = resolveBytes(args.statement, "statement");
     runVerify = (verifyTrust, verifyRootProvenance) =>
       verifyFetched({
         kind: "payload",
         receipt: fetchedReceipt.bytes,
-        payload: payloadBytes,
-        entryId,
+        statement: statementBytes,
         trust: verifyTrust,
         rootProvenance: verifyRootProvenance,
       });
   } else {
-    if (args.payload === undefined) {
+    if (args.statement === undefined) {
       return problemResult("verify_fetched_receipt", {
         code: "missing_input",
         message:
-          "payload is required (the committed grant bytes) to verify a grant receipt",
+          "statement is required (the committed grant bytes) to verify a grant receipt",
       });
     }
-    const committedGrant = resolveBytes(args.payload, "committedGrant");
-    const entryId = args.entryId;
+    const committedGrant = resolveBytes(args.statement, "statement");
     runVerify = (verifyTrust, verifyRootProvenance) =>
       verifyFetched({
         kind: "grant",
         receipt: fetchedReceipt.bytes,
         committedGrant,
-        ...(entryId !== undefined ? { entryId } : {}),
         trust: verifyTrust,
         rootProvenance: verifyRootProvenance,
       });
@@ -2266,7 +2239,7 @@ export function makeQueryRegistrationTool(deps: ResolvedDeps) {
     baseUrl?: string | undefined;
     bootstrapLogId: string;
     logId: string;
-    contentHash: string;
+    entryDigest: string;
   }) =>
     guardHandler("query_registration", () =>
       handleQueryRegistration(args, deps),

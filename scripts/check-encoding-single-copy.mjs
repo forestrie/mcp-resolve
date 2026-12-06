@@ -40,11 +40,11 @@ const MAX_DEPTH = 12;
 
 // name -> expected exact pin
 const EXPECTED = {
-  "@forestrie/encoding": "0.10.0",
-  "@forestrie/scrapi-client": "0.2.5",
-  "@forestrie/receipt-verify": "3.3.0",
+  "@forestrie/encoding": "0.17.0",
+  "@forestrie/scrapi-client": "0.2.6",
+  "@forestrie/receipt-verify": "5.0.0",
   "@forestrie/chain-rpc": "0.3.0",
-  "@forestrie/mcp-verify": "0.8.1",
+  "@forestrie/mcp-verify": "0.10.0",
 };
 
 /**

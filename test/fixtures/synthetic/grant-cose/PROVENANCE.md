@@ -18,10 +18,9 @@ supplies one.
 The grant inside `grant.cose` is byte-identical to the verifier's frozen
 conformance grant (`@forestrie/mcp-verify`'s
 `fixtures/golden/manifest.json`, re-encoded here with
-`encodeGrantPayloadV0Canonical` exactly as
+`encodeGrantPayload` exactly as
 `test/core/grant-leaf.test.ts`'s `goldenCommittedGrant()` does): same
-`logId`/`ownerLogId`, same grant flags, same `grantData`, same
-idtimestamp (`0202020202020202`).
+`logId`/`ownerLogId`, same grant flags, same `grantData`.
 
 ## What is fabricated
 
@@ -30,13 +29,14 @@ Only the COSE Sign1 wrapper and its signature:
 - `test-key.json` is a PUBLISHED TEST-ONLY ES256 (P-256) key pair, as a
   JWK. TEST ONLY. This private key is published in a public repository to sign a synthetic test fixture. It must never be trusted, registered, or used to sign anything else.
 - `grant.cose` wraps the grant above as a Forestrie-Grant COSE Sign1
-  (Custodian transparent statement profile,
+  in the draft -01 form (protocol ADR-0072 D3, D5;
   `@forestrie/receipt-verify`'s `decodeForestrieGrantCose`):
   - protected header `{ alg: ES256 }`;
-  - unprotected header carries the raw grant CBOR at label `-65538`
-    (`HEADER_FORESTRIE_GRANT_V0`) and the idtimestamp
-    (`0202020202020202`) at label `-65537` (`HEADER_IDTIMESTAMP`);
-  - payload is the 32-byte SHA-256 digest of the embedded grant bytes;
+  - unprotected header carries the grant's payload-form fields (keys 1 to
+    6) at label `-65538` (`HEADER_FORESTRIE_GRANT_V0`), and nothing
+    else: the idtimestamp is read from the receipt (label `-65537` is
+    retired);
+  - payload is the 32-byte inner hash of those fields;
   - the signature is a genuine ES256 signature from `test-key.json` over
     the standard COSE Sig_structure — honestly signed, even though
     `decodeForestrieGrantCose` itself does not check it.
@@ -58,13 +58,3 @@ payload byte-for-byte. Its signature bytes will differ on every run — ES256
 (`test/core/grant-leaf.test.ts`) compares those three fields and
 verifies the regenerated signature, rather than comparing the file
 byte-for-byte.
-
-## Regenerated 2026-09-22
-
-Re-run once against `@forestrie/mcp-verify` 0.5.0 and `@forestrie/encoding`
-0.8.0: the verifier regenerated its golden conformance grant for the signed
-checkpoint tree size (a fresh signing key, so `grantDataHex` moved), and the
-encoder now orders map keys length-first then bytewise, so the wrapper's
-unprotected header is `{-65537: idtimestamp, -65538: grant}`. The grant
-inside is again byte-identical to the verifier's frozen conformance grant;
-only the wrapper and signature are fabricated, as before.

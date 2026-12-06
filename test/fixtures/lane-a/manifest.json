@@ -1,24 +1,27 @@
 {
   "capturedAt": "2026-09-13T14:23:08Z",
   "files": {
-    "PROVENANCE.md": "15941c4adf54f76fc84d48cd03c83a3e6266eadd9f55e5f801afaebd8f792bf6",
+    "PROVENANCE.md": "c1b3336a14ad3901848c4ada271dd33ca5f851f357800bbeb88747ea70372a30",
     "genesis.cbor": "c6183184d805bf23652a265d7f533101eec5c97e1939dd90c7f142e6d502da68",
     "genesis.headers.txt": "a3128925b32fc6709d4273b56ded818bc56b9e5668da3a5179fabd665249124f",
     "genesis.meta.json": "d312d90ff80d96ae8b062b09878ac38eb06ca1e1b49950a4c34a382bba090383",
-    "log-key.xy.b64": "b48749628f1b20c8bd822fc317a36da4709fafc92849658973aa5743baf811c7",
+    "log-key.xy.b64": "61e2b801f388443221a6ed9a13f63014aeb344b0dda9218c3a9428d3a258daac",
     "receipt-404.cbor": "4170be41d9c901a05cf9d0d70e858f34744b755bb080c489d526aaae6863f567",
     "receipt-404.headers.txt": "6a18189a7d307f4ad2d94a729e7dc07b19e9db80ce9ad98edbdb19d0c7f05ab9",
     "receipt-404.meta.json": "00d060feef1e10c4bb5227e5ff3d01a15ab034bb0c3885075c9a3af83a021194",
-    "receipt-self.cbor": "55e7edf2a65c39681cb01fc1d6b5b6bf9273b82bd741954be63c8d6f2ef85fbe",
+    "receipt-self.cbor": "1172838059a7697ee19f31c2ccc45d2df9415792434f494132cd8b85938aedea",
     "receipt-self.headers.txt": "8f6cd41b36ae86c3874a7d25778fcd6f7db86ff0666fd15d3a91c1e150a6dff3",
     "receipt-self.meta.json": "ab7c07651b560fd303bd11de1219cb7d0823d7229e25f4c4d13fd09408dac97b",
-    "statement.cose": "7c29bb57bae35044f722f4842c91a38b6fae51a5405a95caf9b27c9b894e2166",
+    "statement.cose": "5d562311f2d527bf5ace3b9eeb408784f5b38d26d057951d0280f39996f2e20a",
     "status-self.headers.txt": "0520a73497a74469f5904f411c5e3ff53e00ba6a76ae0e7fcb7d4cef8ba9f999",
     "status-self.meta.json": "4bba7a2452d151c7d72484e4364f5e646dd09a8a84b2f78484bf42e8d982c411",
     "status-unknown.headers.txt": "30c05fb3a7a203b2f3a0b9b24051ea2b9c15ad3b70bfc2444bcc2369044df671",
     "status-unknown.meta.json": "67ba602d5128b7c3cfc5b305daf8084236480bc86821ad6a0e1c1698d1c8f374",
     "well-known.headers.txt": "e9f26c369d56ba542a6155fbeaba1ebf3e754e3966f00ee3193dc322e69b877d",
     "well-known.json": "10ad04ae5bc8bbac551fe871987d7f80bc22a4fcb9ce4fe18256eef1dfed08a8",
-    "well-known.meta.json": "01f8d3ba1354638d775f0b04530b47536dd3875b28feb0531d65c398be746cc4"
+    "well-known.meta.json": "01f8d3ba1354638d775f0b04530b47536dd3875b28feb0531d65c398be746cc4",
+    "derivation.json": "f08a2192e9a3d8b021030884960d84b14f80bdd3ae6dc2afce1f4de4265784fd",
+    "derive-01.mjs": "3bd8fba728803cab2d683aae4dd3f6b344b652161344286480b258a8fcd035da",
+    "test-key.json": "5fcf78c28a2354822205db89c46ca14d9e51436a3b87532d943c8b76d046794e"
   }
 }

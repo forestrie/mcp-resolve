@@ -13,7 +13,7 @@ import {
   type TrustRoot,
   type VerifyResult,
 } from "@forestrie/mcp-verify";
-import { entryIdHexToIdtimestampBe8 } from "@forestrie/receipt-verify";
+import { statementEntryDigest } from "@forestrie/receipt-verify";
 import { COURIER } from "./version.js";
 import type { CourierDiagnostic, FetchedVerifyResult } from "./result.js";
 
@@ -28,17 +28,15 @@ export type VerifyFetchedInput = {
 } & (
   | {
       kind: "payload";
-      /** The EXACT registered payload whose SHA-256 is the leaf ContentHash. */
-      payload: Uint8Array;
-      entryId: string;
+      /** The Signed Statement exactly as registered; its entry-digest (the
+       *  data-hash of the strict envelope, ADR-0072 D2) is the leaf's. */
+      statement: Uint8Array;
       trust: TrustRoot;
     }
   | {
       kind: "grant";
       /** Forestrie-Grant COSE Sign1, or raw grant payload CBOR. */
       committedGrant: Uint8Array;
-      /** Required when the grant is raw rather than COSE. */
-      entryId?: string;
       trust: TrustRoot;
     }
 );
@@ -96,14 +94,12 @@ export async function verifyFetched(
     input.kind === "payload"
       ? await verifyReceipt({
           receipt: input.receipt,
-          payload: input.payload,
-          entryId: input.entryId,
+          statement: input.statement,
           trust: input.trust,
         })
       : await verifyGrantReceipt({
           receipt: input.receipt,
           committedGrant: input.committedGrant,
-          ...(input.entryId !== undefined ? { entryId: input.entryId } : {}),
           trust: input.trust,
         });
 
@@ -156,55 +152,38 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
-/** SHA-256 of the exact registered payload — the leaf's inner ContentHash
- *  for a payload receipt, exactly the value `@forestrie/mcp-verify`'s own
- *  `verifyReceipt` computes before calling `recomputeReceiptPeak` (its
- *  `innerHash`, not exported, is this same WebCrypto digest — no
- *  verification arithmetic is reimplemented here, only the platform's own
- *  hash primitive, same as every other leaf-input caller). */
-async function payloadInnerHash(payload: Uint8Array): Promise<Uint8Array> {
-  return new Uint8Array(
-    await crypto.subtle.digest("SHA-256", new Uint8Array(payload)),
-  );
-}
-
 /**
- * `fetch_accumulator`'s `forReceipt` check: recompute the receipt's MMR peak from its real leaf inputs
- * via the verifier's own `recomputeReceiptPeak`. No verification
- * arithmetic of its own: the peak recompute and the leaf-input derivation
- * are both the verifier stack's, never reimplemented here. `kind:
- * "payload"` derives `idtimestampBe8`/`inner` from `entryId`
- * (`@forestrie/receipt-verify`'s `entryIdHexToIdtimestampBe8`) and the
- * exact registered payload (`payloadInnerHash` above); `kind: "grant"`
- * takes them already derived — see `grant-leaf.ts`'s `grantLeafInputs`,
- * which mirrors the verifier's private COSE-vs-raw-grant decode dispatch.
+ * `fetch_accumulator`'s `forReceipt` check: recompute the receipt's MMR peak
+ * from its real leaf inputs via the verifier's own `recomputeReceiptPeak`.
+ * No verification arithmetic of its own: the peak recompute and the
+ * entry-digest derivation are both the verifier stack's, never
+ * reimplemented here. `kind: "statement"` derives the entry-digest from the
+ * Signed Statement as registered (`@forestrie/receipt-verify`'s
+ * `statementEntryDigest`); `kind: "grant"` takes it already derived, see
+ * `grant-leaf.ts`'s `grantLeafInputs`, which mirrors the verifier's private
+ * COSE-vs-raw-grant decode dispatch. The idtimestamp and MMR index come
+ * from the receipt (ADR-0072 D1).
  */
 export async function recomputePeakForReceipt(
   input:
     | {
         kind: "payload";
         receipt: Uint8Array;
-        payload: Uint8Array;
-        entryId: string;
+        statement: Uint8Array;
       }
     | {
         kind: "grant";
         receipt: Uint8Array;
-        idtimestampBe8: Uint8Array;
-        inner: Uint8Array;
+        entryDigest: Uint8Array;
       },
 ): Promise<Uint8Array> {
-  const { idtimestampBe8, inner } =
+  const entryDigest =
     input.kind === "payload"
-      ? {
-          idtimestampBe8: entryIdHexToIdtimestampBe8(input.entryId),
-          inner: await payloadInnerHash(input.payload),
-        }
-      : { idtimestampBe8: input.idtimestampBe8, inner: input.inner };
+      ? await statementEntryDigest(input.statement)
+      : input.entryDigest;
   const { peak } = await recomputeReceiptPeak({
     receiptCbor: input.receipt,
-    idtimestampBe8,
-    inner,
+    entryDigest,
   });
   return peak;
 }

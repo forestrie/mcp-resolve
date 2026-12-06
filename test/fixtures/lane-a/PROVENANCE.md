@@ -88,3 +88,34 @@ pending signal), and that a CBOR problem body is decoded whatever CBOR
 media type it arrives under. Cloudflare's `report-to` / `nel` headers are
 in `receipt-404.headers.txt` as received; `receipt-404.meta.json` carries
 the parsed header set.
+
+## Draft -01 derivation (2026-12-05)
+
+`receipt-self.cbor`, `statement.cose` and `log-key.xy.b64` above are the
+real draft -00 capture, and a -00 receipt cannot verify under
+`@forestrie/receipt-verify` 4.x (protocol ADR-0072). A -01 capture needs a
+lane that runs -01. Until then those three files are **derived, not
+captured**, by `derive-01.mjs`, from `derivation.json` (the real values it
+needs) and `test-key.json` (published TEST-ONLY keys):
+
+- `statement.cose` is a new Signed Statement the -01 envelope admits, signed
+  by the test owner key.
+- `receipt-self.cbor` is a -01 receipt of inclusion at the real entry's
+  coordinates (mmr index 8, the real sibling node, the real idtimestamp
+  `0xa09a6337ee000900` in its ts-leaf-data), signed by a test sealer key,
+  carrying a delegation certificate: the real certificate's claims
+  (including the log id), with the delegated key swapped for the sealer's
+  and signed by the test owner key.
+- `log-key.xy.b64` is the test owner key's public point.
+- The one 32-byte peak the real accumulator held at that position is
+  replaced, in `../chain/logState.46770471.json` and the three history files
+  that held it, with the peak the derived receipt reaches. Everything else in
+  those files is the real capture, byte for byte. Their manifests record the
+  derived bytes.
+
+The other lane-A exchange files (status, well-known, genesis, the 404) are
+the real capture, unchanged. The recorded `status-self` URL ends in the real
+statement's draft -00 content hash, which is not the derived statement's
+entry-digest; only the id's shape is shared. Re-running the script changes
+every derived byte (ECDSA is randomised, and the statement's signature moves
+the peak), and refreshes every manifest it touches.

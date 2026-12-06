@@ -1,106 +1,84 @@
 /**
- * Grant-receipt leaf inputs:
- * the `idtimestampBe8` / `inner` pair `recomputeReceiptPeak` needs for a
- * grant receipt, derived without any verification arithmetic of this
- * package's own — only the COSE-vs-raw-grant decode dispatch, mirrored
- * because `@forestrie/mcp-verify` 0.4.0 keeps it private.
+ * A committed grant's entry-digest: the value `recomputeReceiptPeak` needs
+ * for a grant receipt (protocol ADR-0072 D3: a grant's entry-digest is the
+ * inner hash of its packed fields), derived without any verification
+ * arithmetic of this package's own: only the COSE-vs-raw-grant dispatch,
+ * which `@forestrie/mcp-verify` keeps private. The idtimestamp is read from
+ * the receipt (D1), so no entry id is taken.
  *
- * No `node:*` here — this module is reachable from `src/core/index.ts`,
+ * The dispatch is the verifier's own rule (`looksLikeRawGrantPayload` in
+ * mcp-verify's `src/core/verify-grant-receipt.ts`): a first byte of CBOR
+ * major type 5, a map, is a raw grant payload, and anything else goes to
+ * the COSE decoder. Neither package decodes the whole item to choose, so
+ * a transparent grant whose unprotected keys are out of order (the header
+ * is not committed, ADR-0072 D4, ADR-0077) is a COSE grant to both, and a
+ * Sign1 whose head is not in shortest form is refused by the COSE decoder
+ * in both. `test/core/grant-leaf.test.ts` runs both packages over those
+ * bytes and asserts the same path and verdict.
+ *
+ * No `node:*` here: this module is reachable from `src/core/index.ts`,
  * which the browser-safety gate bundles for `platform: "browser"`.
  */
 import {
   decodeForestrieGrantCose,
-  entryIdHexToIdtimestampBe8,
   grantCommitmentHashFromGrant,
+  grantFieldsInnerHash,
 } from "@forestrie/receipt-verify";
-import { decodeGrantPayload, type Grant } from "@forestrie/encoding";
 
-/** Thrown by `grantLeafInputs` for a `committedGrant` it cannot derive leaf
- *  inputs from. `kind` names which of the two verifier-mirrored failures
- *  this is; `detail` (only set for `"undecodable"`) is the raw-payload
- *  decoder's own error message, unwrapped from the verifier's sentence so
+/** Thrown by `grantLeafInputs` for a `committedGrant` it cannot derive an
+ *  entry-digest from. `detail` is the decoder's own error message, so
  *  `src/node/tools.ts` can quote it inline in its own problem message. */
 export class GrantLeafInputError extends Error {
-  readonly kind: "missing_entry_id" | "undecodable";
-  readonly detail?: string;
+  readonly kind = "undecodable" as const;
+  readonly detail: string;
 
-  constructor(
-    kind: "missing_entry_id" | "undecodable",
-    message: string,
-    detail?: string,
-  ) {
+  constructor(message: string, detail: string) {
     super(message);
     this.name = "GrantLeafInputError";
-    this.kind = kind;
-    if (detail !== undefined) this.detail = detail;
+    this.detail = detail;
   }
 }
 
+/** Is the top-level CBOR item a map (major type 5)? A raw grant payload
+ *  always is, and a Forestrie-Grant COSE Sign1, tagged or not, never is.
+ *  Only the first byte is read, as mcp-verify reads it, so the two
+ *  packages send every input down the same path. */
+function looksLikeRawGrantPayload(bytes: Uint8Array): boolean {
+  const first = bytes[0];
+  return first !== undefined && first >> 5 === 5;
+}
+
 /**
- * Mirrors `@forestrie/mcp-verify` 0.4.0's `decodeCommittedGrant`
- * (`src/core/verify-grant-receipt.ts`), which is not exported, in the same
- * order and fallback as `forestrie-cli`'s `verify-inputs.ts`
- * `decodeGrantBytes`: try Forestrie-Grant COSE Sign1 first, fall back to
- * raw grant payload CBOR, which requires `entryId` because it carries no
- * embedded idtimestamp.
- *
- * `test/core/grant-leaf.test.ts` pins this to the verifier's own
- * `verifyGrantReceipt`, so a change in the verifier's dispatch is a red
- * test, not a silent drift. Delete this copy if the verifier ever exports
- * `decodeCommittedGrant` (or an equivalent) — see that file's header.
+ * The grant leaf's entry-digest. Anything but a CBOR map goes to
+ * `decodeForestrieGrantCose` and stays there (its refusal is surfaced, not
+ * retried as a raw payload); a map is raw grant payload CBOR and is
+ * hashed by receipt-verify's `grantFieldsInnerHash`, which refuses what
+ * every verifier refuses (the fixed field widths, and a log id whose high
+ * 16 bytes are not zero, protocol ADR-0076), where decoding to a `Grant`
+ * would pad or truncate it into a valid twin.
  */
-function decodeCommittedGrant(
-  bytes: Uint8Array,
-  entryId?: string,
-): { grant: Grant; idtimestampBe8: Uint8Array } {
-  try {
-    const decoded = decodeForestrieGrantCose(bytes);
-    return {
-      grant: decoded.grant,
-      idtimestampBe8:
-        entryId !== undefined
-          ? entryIdHexToIdtimestampBe8(entryId)
-          : decoded.idtimestampBe8,
-    };
-  } catch {
-    // Not a Forestrie-Grant COSE Sign1 — fall through to raw payload CBOR.
+export async function grantLeafInputs(
+  committedGrant: Uint8Array,
+): Promise<{ entryDigest: Uint8Array }> {
+  if (!looksLikeRawGrantPayload(committedGrant)) {
+    try {
+      const { grant } = await decodeForestrieGrantCose(committedGrant);
+      return { entryDigest: await grantCommitmentHashFromGrant(grant) };
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new GrantLeafInputError(
+        `committedGrant is a Forestrie-Grant COSE Sign1 but failed to decode: ${detail}`,
+        detail,
+      );
+    }
   }
-  let grant: Grant;
   try {
-    grant = decodeGrantPayload(bytes);
+    return { entryDigest: await grantFieldsInnerHash(committedGrant) };
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     throw new GrantLeafInputError(
-      "undecodable",
       `committedGrant is neither a Forestrie-Grant COSE Sign1 nor a raw grant payload: ${detail}`,
       detail,
     );
   }
-  if (entryId === undefined) {
-    throw new GrantLeafInputError(
-      "missing_entry_id",
-      "committedGrant is a raw grant payload (no embedded idtimestamp) — supply entryId",
-    );
-  }
-  return { grant, idtimestampBe8: entryIdHexToIdtimestampBe8(entryId) };
-}
-
-/**
- * The grant leaf's `idtimestampBe8` / `inner` — the same pair
- * `recomputeReceiptPeak` takes for a payload receipt, derived here from a
- * committed grant (COSE or raw) instead of a registered payload. `inner`
- * is the verifier's own `grantCommitmentHashFromGrant(grant)` — no
- * verification arithmetic of this package's own, only the decode
- * dispatch above.
- */
-export async function grantLeafInputs(
-  committedGrant: Uint8Array,
-  entryId?: string,
-): Promise<{ idtimestampBe8: Uint8Array; inner: Uint8Array }> {
-  const { grant, idtimestampBe8 } = decodeCommittedGrant(
-    committedGrant,
-    entryId,
-  );
-  const inner = await grantCommitmentHashFromGrant(grant);
-  return { idtimestampBe8, inner };
 }

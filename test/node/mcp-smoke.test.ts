@@ -18,6 +18,7 @@
  * `verify_fetched_receipt`'s composed paths, live-project assertions) is
  * `test/node/tools.test.ts`.
  */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -38,8 +39,15 @@ const SELF_CONTENT_HASH =
   "7c29bb57bae35044f722f4842c91a38b6fae51a5405a95caf9b27c9b894e2166";
 const MASSIF_HEIGHT = 14;
 const ENTRY_ID = "a09a6337ee0009000000000000000008";
-const RECEIPT_SHA256 =
-  "55e7edf2a65c39681cb01fc1d6b5b6bf9273b82bd741954be63c8d6f2ef85fbe";
+// The derived -01 receipt (test/fixtures/lane-a/derive-01.mjs) is signed
+// afresh on every derivation, so its digest is read, not pinned.
+const RECEIPT_SHA256 = createHash("sha256")
+  .update(
+    readFileSync(
+      new URL("../fixtures/lane-a/receipt-self.cbor", import.meta.url),
+    ),
+  )
+  .digest("hex");
 
 const RPC_URL = "https://rpc.example/anything";
 const UNIVOCITY = "0x678768643b4667aedcb313cc81624aa560b7f0ca";
@@ -208,7 +216,7 @@ describe("query_registration", () => {
         baseUrl: BASE_URL,
         bootstrapLogId: BOOTSTRAP_LOG_ID,
         logId: PUBLICATIONS_LOG_ID,
-        contentHash: SELF_CONTENT_HASH,
+        entryDigest: SELF_CONTENT_HASH,
       },
     });
 

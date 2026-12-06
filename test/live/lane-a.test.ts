@@ -260,14 +260,12 @@ describe.skipIf(!FORESTRIE_LIVE)(
         );
         const fetchedVerify = await verifyReceipt({
           receipt: new Uint8Array(fetchedBytes),
-          payload: statementCose,
-          entryId: ENTRY_ID,
+          statement: statementCose,
           trust: { root: "known-log-key", keyXy },
         });
         const bundledVerify = await verifyReceipt({
           receipt: new Uint8Array(bundledBytes),
-          payload: statementCose,
-          entryId: ENTRY_ID,
+          statement: statementCose,
           trust: { root: "known-log-key", keyXy },
         });
         expect(fetchedVerify.questions).toEqual(bundledVerify.questions);
@@ -291,7 +289,7 @@ describe.skipIf(!FORESTRIE_LIVE)(
               logId: PUBLICATIONS_LOG_ID,
               massifHeight: MASSIF_HEIGHT,
               entryId: ENTRY_ID,
-              payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+              statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
               trust: { root: "genesis", genesis: { base64: genesisB64 } },
             },
           }),
@@ -314,8 +312,7 @@ describe.skipIf(!FORESTRIE_LIVE)(
         // comparison's purposes.
         const direct = await verifyReceipt({
           receipt: new Uint8Array(readFileSync(LANE_A_RECEIPT_PATH)),
-          payload: new Uint8Array(readFileSync(STATEMENT_COSE_PATH)),
-          entryId: ENTRY_ID,
+          statement: new Uint8Array(readFileSync(STATEMENT_COSE_PATH)),
           trust: {
             root: "genesis",
             genesis: new Uint8Array(Buffer.from(genesisB64, "base64")),
@@ -351,7 +348,7 @@ describe.skipIf(!FORESTRIE_LIVE)(
               logId: PUBLICATIONS_LOG_ID,
               massifHeight: MASSIF_HEIGHT,
               entryId: ENTRY_ID,
-              payload: { base64: base64OfFile(STATEMENT_COSE_PATH) },
+              statement: { base64: base64OfFile(STATEMENT_COSE_PATH) },
               trust: {
                 root: "known-accumulator",
                 chain: {
